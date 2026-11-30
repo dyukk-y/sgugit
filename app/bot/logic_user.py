@@ -318,6 +318,11 @@ async def session_screen(ctx: Ctx) -> Screen:
     rows = [row for row in rows
             if not row.get("cancelled")
             and (row.get("subgroup") is None or subgroup is None or row.get("subgroup") == subgroup)]
+    imported = await ctx.repo.upcoming_session_events(int(gid), tu.iso(ctx.today), 100)
+    imported = [row for row in imported
+                if row.get("subgroup") is None or subgroup is None or row.get("subgroup") == subgroup]
+    rows.extend(imported)
+    rows.sort(key=lambda row: (row["day"], row.get("start_t") or row.get("start") or "", row.get("subject") or ""))
 
     enabled = bool(ctx.user.get("session_notify", 0))
     group_name = fm.esc(group["name"]) if group else "ваша группа"
@@ -333,7 +338,14 @@ async def session_screen(ctx: Ctx) -> Screen:
         for lesson in rows:
             day = tu.parse_iso(lesson["day"])
             lines.append(f"📅 <b>{tu.DAYS_FULL[day.weekday()]}, {tu.fmt_date(day)}</b>")
-            lines.extend(fm._lesson_compact_lines(lesson))
+            if lesson.get("start_t") is None and lesson.get("start") is None:
+                lines.append(f"• <b>{fm.esc(lesson.get('kind') or 'Аттестация')}</b> · {fm.esc(lesson['subject'])}")
+                if lesson.get("teacher"):
+                    lines.append(f"  Преподаватель: {fm.esc(lesson['teacher'])}")
+                if lesson.get("room"):
+                    lines.append(f"  Аудитория: {fm.esc(lesson['room'])}")
+            else:
+                lines.extend(fm._lesson_compact_lines(lesson))
     else:
         lines.extend([
             "Пока нет опубликованных дат зачётов и экзаменов.",
