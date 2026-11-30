@@ -1,0 +1,112 @@
+"""Regression tests for Telegram ChatPhoto handling and admin group avatars."""
+import asyncio
+import os
+import sys
+import unittest
+from types import SimpleNamespace as NS
+
+try:
+    import aiogram  # noqa
+    REAL = not hasattr(aiogram, "_Magic")
+except ImportError:
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "stubs"))
+    REAL = False
+
+if not REAL:
+    from aiogram.exceptions import TelegramBadRequest
+    from app.bot import logic_admin, tg
+    from app.bot.core import Ctx
+    from app.config import Settings
+    from app.db.core import Database
+    from app.db.repo import Repo
+    from app.db.schema import migrate
+
+
+CFG = Settings("x", 1, "sqlite:///:memory:", "Asia/Novosibirsk",
+               "https://sgugit.ru/raspisanie", 30, "/tmp/bk", "INFO")
+
+
+class AvatarBot:
+    def __init__(self):
+        self.photos = []
+        self.messages = []
+
+    async def download(self, file_id, destination):
+        self.downloaded_id = file_id
+        destination.write(b"fake-avatar-bytes")
+
+    async def send_photo(self, chat_id, photo, caption=None, parse_mode=None):
+        self.photos.append((chat_id, photo, caption, parse_mode))
+
+    async def send_message(self, chat_id, text, reply_markup=None, parse_mode=None):
+        self.messages.append((chat_id, text, reply_markup))
+
+
+@unittest.skipIf(REAL, "тест рассчитан на заглушку aiogram")
+class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
+    async def test_chat_photo_is_downloaded_and_reuploaded(self):
+        bot = AvatarBot()
+        await tg._send_chat_photo(bot, 123, "avatar-file-id", "🏘 Тест")
+        self.assertEqual(bot.downloaded_id, "avatar-file-id")
+        self.assertEqual(len(bot.photos), 1)
+        chat_id, uploaded, caption, parse_mode = bot.photos[0]
+        self.assertEqual(chat_id, 123)
+        self.assertEqual(uploaded.filename, "group-avatar.jpg")
+        self.assertEqual(caption, "🏘 Тест")
+        self.assertEqual(parse_mode, "HTML")
+
+    async def test_chat_photo_object_is_not_treated_as_photo_message_file_id(self):
+        avatar = NS(small_file_id="chat-avatar-small", big_file_id="chat-avatar-big")
+        self.assertIsNone(tg._photo_file_id(avatar))
+        self.assertEqual(tg._photo_file_id("photo-message-file-id"), "photo-message-file-id")
+
+    async def test_legacy_chatphoto_homework_attachment_offers_replacement(self):
+        bot = AvatarBot()
+
+        async def reject_photo(chat_id, photo, caption=None, parse_mode=None):
+            raise TelegramBadRequest("Bad Request: can't use file of type ChatPhoto as Photo")
+
+        bot.send_photo = reject_photo
+        app = NS(bot=bot, sender=None, repo=None)
+        out = NS(notify=[], notify_timed=[], notify_media=[],
+                 media=("legacy-file-id", "photo", "Фото задания", 42), file=None)
+
+        await tg.deliver_side_effects(app, 123, out)
+
+        self.assertEqual(len(bot.messages), 1)
+        self.assertIn("заменить вложение", bot.messages[0][1].lower())
+        buttons = bot.messages[0][2].inline_keyboard
+        self.assertEqual(buttons[0][0].callback_data, "h:editfield:42:media")
+
+    async def test_group_avatar_is_available_only_through_admin_group_card(self):
+        db = Database("sqlite:///:memory:")
+        await db.connect()
+        await migrate(db)
+        repo = Repo(db)
+        await repo.load_settings()
+        chat_id = -100123456
+        await repo.upsert_chat(chat_id, "Тестовая группа", None, None)
+
+        class GroupBot(AvatarBot):
+            async def get_chat(self, cid):
+                return NS(title="Тестовая группа", type=NS(value="supergroup"),
+                          photo=NS(big_file_id="group-avatar-file"))
+            async def get_chat_member_count(self, cid):
+                return 25
+
+        bot = GroupBot()
+        admin = Ctx(repo, CFG, {"id": 1, "role": "super", "group_id": None})
+        admin.services["bot"] = bot
+        out = await logic_admin.on_cb(admin, ["group", str(chat_id)])
+        self.assertEqual(out.media[0], "group-avatar-file")
+        self.assertEqual(out.media[1], "chat_photo")
+
+        student = Ctx(repo, CFG, {"id": 2, "role": "student", "group_id": None})
+        denied = await logic_admin.on_cb(student, ["group", str(chat_id)])
+        self.assertTrue(denied.alert)
+        self.assertIsNone(denied.media)
+        await db.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
