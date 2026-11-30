@@ -105,7 +105,7 @@ async def main() -> None:
         return await fetch_all_groups(cfg.schedule_source_url, tu.today())
 
     sync = SyncService(repo, fetch_schedule, on_changes=notifier.notify_changes, on_alert=alert)
-    directory = DirectorySync(repo, lambda: crawl_official_staff(cfg.directory_url), on_alert=alert, positions_only=True)
+    directory = DirectorySync(repo, lambda: crawl_official_staff(), on_alert=alert, positions_only=True)
     app.services.update({"sync": sync, "directory": directory, "spawn": app.spawn, "alert": alert, "bot": bot})
 
     dp = Dispatcher()
