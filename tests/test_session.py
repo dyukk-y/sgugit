@@ -88,7 +88,7 @@ class SessionNavigation(unittest.TestCase):
             self.assertIn("me:session:day:2026-10-14", buttons)
             self.assertIn("me:session:day:2026-10-16", buttons)
             self.assertIn("me:session:all", buttons)
-            self.assertFalse(home.rich)
+            self.assertTrue(home.rich)
 
             day = await session_day_screen(ctx, "2026-10-14")
             self.assertIn("Математика", day.text)
@@ -99,7 +99,7 @@ class SessionNavigation(unittest.TestCase):
             full = await session_all_screen(ctx)
             self.assertIn("Математика", full.text)
             self.assertIn("Физика", full.text)
-            self.assertFalse(full.rich)
+            self.assertTrue(full.rich)
 
             refreshed = await on_cb_me(ctx, ["session", "refresh", "day", "2026-10-14"])
             self.assertIn("Математика", refreshed.screen.text)
