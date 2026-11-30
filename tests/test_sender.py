@@ -24,10 +24,17 @@ class FakeBot:
         self.calls = []
         self.fail = False
 
+    async def send_rich_message(self, **kwargs):
+        self.calls.append(((), kwargs))
+        if self.fail:
+            raise TelegramBadRequest(None, "rich message unavailable")
+        return SimpleNamespace(message_id=1)
+
     async def send_message(self, *args, **kwargs):
+        self.calls.append((args, kwargs))
         if self.fail:
             raise RuntimeError("temporary Telegram failure")
-        self.calls.append((args, kwargs))
+        return SimpleNamespace(message_id=2)
 
 
 class SenderDeliveryTests(unittest.TestCase):
@@ -49,13 +56,11 @@ class SenderDeliveryTests(unittest.TestCase):
             self.assertTrue(await sender.send_confirmed(100, Screen("delivered")))
             bot.fail = True
             self.assertFalse(await sender.send_confirmed(100, Screen("not delivered")))
-            self.assertEqual(len(bot.calls), 1)
+            self.assertEqual(len(bot.calls), 3)  # rich attempt + rich and HTML fallback attempts
             await sender.stop()
         asyncio.run(go())
 
-
-
-    def test_edit_keeps_html_parse_mode_and_never_retries_without_formatting(self):
+    def test_edit_prefers_rich_and_keeps_html_fallback_formatted(self):
         async def go():
             class EditBot:
                 def __init__(self):
@@ -71,12 +76,13 @@ class SenderDeliveryTests(unittest.TestCase):
             app = SimpleNamespace(bot=bot)
             screen = Screen("<b>🎓 Моя сессия</b>\\n<em>Даты экзаменов</em>")
             self.assertTrue(await _edit(app, 100, 200, screen))
-            self.assertEqual(bot.calls[-1][1]["parse_mode"], "HTML")
+            self.assertIn("rich_message", bot.calls[-1][1])
+            self.assertNotIn("parse_mode", bot.calls[-1][1])
 
             bot.error = TelegramBadRequest(None, "can't parse entities")
             self.assertFalse(await _edit(app, 100, 200, screen))
-            self.assertEqual(len(bot.calls), 2)
-            self.assertNotEqual(bot.calls[-1][1].get("parse_mode"), None)
+            self.assertEqual(len(bot.calls), 3)
+            self.assertEqual(bot.calls[-1][1]["parse_mode"], "HTML")
         asyncio.run(go())
 
 if __name__ == "__main__":
