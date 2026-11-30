@@ -10,7 +10,7 @@ class OfficialStaffTableTests(unittest.IsolatedAsyncioTestCase):
           <tr><th>№</th><th>Фамилия, имя, отчество (при наличии) педагогического работника</th>
               <th>Занимаемая должность (должности)</th><th>Учёная степень (при наличии)</th>
               <th>Учёное звание (при наличии)</th></tr>
-          <tr><td>1</td><td><a>Аблова Наталья Алексеевна</a></td><td>Старший преподаватель</td>
+          <tr><td>1</td><td><a href="/sveden/employees/pps/ablova.html">Аблова Наталья Алексеевна</a></td><td>Старший преподаватель</td>
               <td>Кандидат филологических наук</td><td>Доцент</td></tr>
           <tr><td>2</td><td>Аврунев Евгений Ильич</td><td>Доцент, Профессор (совместитель)</td>
               <td>Кандидат технических наук</td><td>Доцент</td></tr>
@@ -18,8 +18,11 @@ class OfficialStaffTableTests(unittest.IsolatedAsyncioTestCase):
         """
         rows = parse_official_staff_table(html)
         self.assertEqual(len(rows), 2)
-        self.assertEqual(rows[0], {"name": "Аблова Наталья Алексеевна", "position": "Старший преподаватель"})
+        self.assertEqual(rows[0]["name"], "Аблова Наталья Алексеевна")
+        self.assertEqual(rows[0]["position"], "Старший преподаватель")
+        self.assertEqual(rows[0]["url"], "https://sgugit.ru/sveden/employees/pps/ablova.html")
         self.assertEqual(rows[1]["position"], "Доцент, Профессор (совместитель)")
+        self.assertEqual(rows[1]["url"], "")
 
     def test_rejects_unexpected_or_empty_table(self):
         with self.assertRaises(DirectoryError):
@@ -54,7 +57,7 @@ class OfficialStaffTableTests(unittest.IsolatedAsyncioTestCase):
                 [{"name": "Кафедра геодезии", "room": "каб. 215", "url": ""}],
             )
             changed = await repo.update_staff_positions([
-                {"name": "Иванов Иван Иванович", "position": "Старший преподаватель"},
+                {"name": "Иванов Иван Иванович", "position": "Старший преподаватель", "url": "https://sgugit.ru/pps/ivanov/", "unit": "Кафедра геодезии", "unit_url": "https://sgugit.ru/kafedry/geodezii/"},
                 {"name": "Петров Петр Петрович", "position": "Доцент"},
             ])
             self.assertEqual(changed, 2)
@@ -62,9 +65,11 @@ class OfficialStaffTableTests(unittest.IsolatedAsyncioTestCase):
             petrov = await db.fetchone("SELECT * FROM staff WHERE name = ?", "Петров Петр Петрович")
             self.assertEqual(ivanov["position"], "Старший преподаватель")
             self.assertEqual(ivanov["unit"], "Кафедра геодезии")
+            self.assertEqual(ivanov["url"], "https://sgugit.ru/pps/ivanov/")
             self.assertEqual(petrov["position"], "Доцент")
             unit = await db.fetchone("SELECT * FROM units WHERE name = ?", "Кафедра геодезии")
             self.assertEqual(unit["room"], "каб. 215")
+            self.assertEqual(unit["url"], "https://sgugit.ru/kafedry/geodezii/")
         finally:
             await db.close()
 
