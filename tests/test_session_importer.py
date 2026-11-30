@@ -34,6 +34,10 @@ class SessionImportParser(unittest.TestCase):
         )
         self.assertEqual(rows[1], ["ИС-11", "15.12.2026", "Математика"])
 
+    def test_ocr_fallback_recognizes_group_date_subject_line(self):
+        rows = session_importer._ocr_fallback_rows("ИС-11 15.12.2026 Математика")
+        self.assertEqual(rows[1], ["ИС-11", "15.12.2026", "Математика"])
+
 
 class SessionEventStorage(unittest.TestCase):
     def test_imported_events_are_queryable_and_replace_range(self):
