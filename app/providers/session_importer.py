@@ -38,7 +38,7 @@ def _header(row: list[str]) -> dict[str, int] | None:
 
 
 def _rows_from_text(text: str) -> list[list[str]]:
-    lines = [x.strip(" |\\t\\r") for x in text.splitlines()]
+    lines = [x.strip(" |\t\r") for x in text.splitlines()]
     lines = [x for x in lines if x]
     if not lines:
         return []
