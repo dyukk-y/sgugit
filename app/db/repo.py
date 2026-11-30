@@ -36,7 +36,7 @@ DEFAULT_SETTINGS = {
 }
 
 USER_COLS = {"username", "tg_name", "group_id", "fio", "fio_status", "role", "admin_perms", "head_blocked", "hw_blocked", "banned",
-             "bot_blocked", "subgroup", "n_enabled", "fio_submitted_at", "private_started", "n_evening", "n_evening_time", "n_before", "n_changes", "last_seen"}
+             "bot_blocked", "subgroup", "n_enabled", "fio_submitted_at", "private_started", "n_evening", "n_evening_time", "n_before", "n_changes", "session_notify", "last_seen"}
 CHAT_COLS = {"title", "group_id", "smart_mode", "autodelete_min", "evening_on", "evening_time", "added_by", "active",
              "wait_min", "changes_on", "pin_on", "notifications_on", "cleanup_on", "private_questions"}
 
@@ -476,6 +476,37 @@ class Repo:
             "SELECT * FROM lessons WHERE group_id = ? AND day >= ? ORDER BY day, start_t", gid, from_day)
         out = [r for r in rows if any(k in r["kind"].lower().replace("ё", "е") for k in kinds)]
         return out[:limit]
+
+    async def import_session_events(self, events: list[dict], source_hash: str, source: str = "admin_file") -> int:
+        """Заменяет события источника в пределах дат файла только для затронутых групп."""
+        if not events:
+            return 0
+        grouped: dict[int, list[dict]] = {}
+        for event in events:
+            group = await self.get_or_create_group(event["group"])
+            grouped.setdefault(int(group["id"]), []).append(event)
+        imported = 0
+        async with self.db.tx() as tx:
+            for gid, items in grouped.items():
+                first, last = min(x["day"] for x in items), max(x["day"] for x in items)
+                await tx.execute(
+                    "DELETE FROM session_events WHERE group_id = ? AND day >= ? AND day <= ? AND source = ?",
+                    (gid, first, last, source))
+                for item in items:
+                    await tx.execute(
+                        "INSERT INTO session_events (group_id, day, start_t, end_t, subject, teacher, room, kind, "
+                        "subgroup, source, source_hash, imported_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (gid, item["day"], item.get("start"), item.get("end"), item["subject"],
+                         item.get("teacher", ""), item.get("room", ""), item.get("kind") or "Экзамен/зачёт",
+                         item.get("subgroup"), source, source_hash, now_ts()))
+                    imported += 1
+        return imported
+
+    async def upcoming_session_events(self, gid: int, from_day: str, limit: int = 100) -> list[dict]:
+        return await self.db.fetchall(
+            "SELECT id, day, start_t, end_t, subject, teacher, room, kind, subgroup, source "
+            "FROM session_events WHERE group_id = ? AND day >= ? ORDER BY day, COALESCE(start_t, ''), subject LIMIT ?",
+            gid, from_day, limit)
 
     async def next_lessons(self, gid: int, from_day: str, days: int = 21, subgroup: int | None = None) -> list[dict]:
         d2 = iso(date.fromisoformat(from_day) + timedelta(days=days))

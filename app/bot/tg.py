@@ -918,6 +918,23 @@ def build_router(app: App) -> Router:
             await deliver_side_effects(app, message.chat.id, out)
             await safe_delete(message)
             return
+        state, _ = await app.repo.get_state(message.from_user.id)
+        if state == "ad:session_import":
+            photo = message.photo[-1]
+            if (photo.file_size or 0) > MAX_UPLOAD:
+                out = Out(screen=Screen("Фото слишком большое (максимум 5 МБ)."))
+            else:
+                buf = io.BytesIO()
+                try:
+                    await app.bot.download(photo, destination=buf)
+                    out = await run_process(app, message.from_user,
+                                            document=("session-scan.jpg", buf.getvalue()))
+                except TelegramAPIError:
+                    out = Out(screen=Screen("Не удалось скачать фото, попробуйте ещё раз."))
+            await render(app, message.chat.id, out)
+            await deliver_side_effects(app, message.chat.id, out)
+            await safe_delete(message)
+            return
         out = await run_process(app, message.from_user, attachment_file_id=message.photo[-1].file_id,
                                 attachment_kind="photo", attachment_caption=message.caption or "",
                                 attachment_caption_html=message.html_caption or message.caption or "")

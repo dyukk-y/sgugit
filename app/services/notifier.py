@@ -44,9 +44,60 @@ class Notifier:
         now = now or tu.now_local()
         await self._evening(now)
         await self._before_lesson(now)
+        await self._session_reminders(now)
         await self._teacher_evening(now)
         await self._teacher_before_lesson(now)
         await self._chat_evening(now)
+
+    async def _session_reminders(self, now: datetime) -> None:
+        """Напоминает за 3 дня и за сутки; подписка включается студентом вручную."""
+        users = await self.repo.db.fetchall(
+            "SELECT id, group_id, subgroup FROM users "
+            "WHERE session_notify = 1 AND n_enabled = 1 AND group_id IS NOT NULL "
+            "AND banned = 0 AND bot_blocked = 0 AND role <> 'teacher'"
+        )
+        if not users:
+            return
+
+        kinds = ("экзамен", "зачет", "дифференц", "консультац", "аттестация")
+        today = tu.iso(now.date())
+        cache: dict[int, list[dict]] = {}
+        for user in users:
+            gid = int(user["group_id"])
+            if gid not in cache:
+                cache[gid] = await self.repo.upcoming_kind(gid, today, kinds, 100)
+                imported = await self.repo.upcoming_session_events(gid, today, 100)
+                cache[gid].extend(imported)
+            for lesson in cache[gid]:
+                if lesson.get("cancelled"):
+                    continue
+                if (lesson.get("subgroup") is not None and user.get("subgroup") is not None
+                        and lesson["subgroup"] != user["subgroup"]):
+                    continue
+                days_left = (tu.parse_iso(lesson["day"]) - now.date()).days
+                if days_left not in (3, 1):
+                    continue
+                uid = int(user["id"])
+                event_prefix = "file:" if lesson.get("source") else ""
+                key = f"session:{event_prefix}{uid}:{lesson['id']}:{days_left}"
+                if await self.repo.db.fetchone("SELECT 1 FROM notif_log WHERE k = ?", key):
+                    continue
+
+                lead = "через 3 дня" if days_left == 3 else "завтра"
+                text = (f"🎓 <b>До сессии {lead}</b>\n\n"
+                        f"📅 <b>{tu.DAYS_FULL[tu.parse_iso(lesson['day']).weekday()]}, "
+                        f"{tu.fmt_date(tu.parse_iso(lesson['day']))}</b>\n"
+                        + ("\n".join(fm._lesson_compact_lines(lesson))
+                           if (lesson.get("start_t") and lesson.get("end_t"))
+                           or (lesson.get("start") and lesson.get("end")) else
+                           f"• <b>{fm.esc(lesson.get('kind') or 'Аттестация')}</b> · {fm.esc(lesson['subject'])}"
+                           + (f"\nВремя: {fm.esc(lesson.get('start_t') or lesson.get('start') or lesson.get('end_t') or lesson.get('end'))}"
+                              if (lesson.get("start_t") or lesson.get("start") or lesson.get("end_t") or lesson.get("end")) else "")))
+                screen = Screen(text, [[Btn("🎓 Моя сессия", "me:session")]], rich=True)
+                if await self._deliver(uid, screen):
+                    await self.repo.db.execute(
+                        "INSERT INTO notif_log (k, ts) VALUES (?, ?) ON CONFLICT (k) DO NOTHING",
+                        key, tu.now_ts(), volatile=True)
 
     async def _teacher_accounts(self) -> list[dict]:
         return await self.repo.db.fetchall(
