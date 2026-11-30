@@ -87,9 +87,12 @@ class Notifier:
                 text = (f"🎓 <b>До сессии {lead}</b>\n\n"
                         f"📅 <b>{tu.DAYS_FULL[tu.parse_iso(lesson['day']).weekday()]}, "
                         f"{tu.fmt_date(tu.parse_iso(lesson['day']))}</b>\n"
-                        + ("\n".join(fm._lesson_compact_lines(lesson)) if lesson.get("start_t") is not None
-                           or lesson.get("start") is not None else
-                           f"• <b>{fm.esc(lesson.get('kind') or 'Аттестация')}</b> · {fm.esc(lesson['subject'])}"))
+                        + ("\n".join(fm._lesson_compact_lines(lesson))
+                           if (lesson.get("start_t") and lesson.get("end_t"))
+                           or (lesson.get("start") and lesson.get("end")) else
+                           f"• <b>{fm.esc(lesson.get('kind') or 'Аттестация')}</b> · {fm.esc(lesson['subject'])}"
+                           + (f"\nВремя: {fm.esc(lesson.get('start_t') or lesson.get('start') or lesson.get('end_t') or lesson.get('end'))}"
+                              if (lesson.get("start_t") or lesson.get("start") or lesson.get("end_t") or lesson.get("end")) else ""))
                 screen = Screen(text, [[Btn("🎓 Моя сессия", "me:session")]], rich=True)
                 if await self._deliver(uid, screen):
                     await self.repo.db.execute(
