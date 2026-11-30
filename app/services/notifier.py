@@ -78,8 +78,8 @@ class Notifier:
                 if days_left not in (3, 1):
                     continue
                 uid = int(user["id"])
-                event_prefix = "file" if lesson.get("source") else "schedule"
-                key = f"session:{event_prefix}:{uid}:{lesson['id']}:{days_left}"
+                event_prefix = "file:" if lesson.get("source") else ""
+                key = f"session:{event_prefix}{uid}:{lesson['id']}:{days_left}"
                 if await self.repo.db.fetchone("SELECT 1 FROM notif_log WHERE k = ?", key):
                     continue
 
