@@ -338,8 +338,11 @@ async def session_screen(ctx: Ctx) -> Screen:
         for lesson in rows:
             day = tu.parse_iso(lesson["day"])
             lines.append(f"📅 <b>{tu.DAYS_FULL[day.weekday()]}, {tu.fmt_date(day)}</b>")
-            if lesson.get("start_t") is None and lesson.get("start") is None:
+            if not (lesson.get("start_t") and lesson.get("end_t")) and not (lesson.get("start") and lesson.get("end")):
                 lines.append(f"• <b>{fm.esc(lesson.get('kind') or 'Аттестация')}</b> · {fm.esc(lesson['subject'])}")
+                event_time = lesson.get("start_t") or lesson.get("start") or lesson.get("end_t") or lesson.get("end")
+                if event_time:
+                    lines.append(f"  Время: {fm.esc(event_time)}")
                 if lesson.get("teacher"):
                     lines.append(f"  Преподаватель: {fm.esc(lesson['teacher'])}")
                 if lesson.get("room"):
