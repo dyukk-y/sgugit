@@ -284,19 +284,69 @@ async def profile_screen(ctx: Ctx) -> Screen:
     g = await ctx.group()
     sub = ctx.user.get("subgroup")
     role = {"super": "главный администратор", "admin": "администратор", "teacher": "преподаватель"}.get(ctx.role, "студент")
-    lines = ["<b>Профиль</b>",
-             f"Группа: {fm.esc(g['name']) if g else '—'}",
-             f"ФИО: {fm.esc(ctx.user.get('fio') or '—')} ({_status_text(ctx)})",
-             f"Подгруппа: {sub if sub else 'все'}",
-             f"Роль: {role}",
-             ("ФИО необязательно для расписания. " + ("Подтверждённое ФИО нужно для заданий и оценок преподавателей." if ctx.repo.flag("rating_enabled") else "Подтверждённое ФИО нужно для раздела заданий.")) if not ctx.is_admin else ""]
-    kb: Kb = [[Btn("✏️ Изменить ФИО", "me:fio")], [Btn("🔄 Сменить группу", "me:grp")],
-              [Btn("Все" + (" ✅" if not sub else ""), "me:sub:0"),
-               Btn("1" + (" ✅" if sub == 1 else ""), "me:sub:1"), Btn("2" + (" ✅" if sub == 2 else ""), "me:sub:2")],
-              nav("me:menu")]
+    lines = ["<b>👤 Профиль студента</b>",
+             f"👥 <b>Группа:</b> {fm.esc(g['name']) if g else 'не выбрана'}",
+             f"🪪 <b>ФИО:</b> {fm.esc(ctx.user.get('fio') or '—')} · {_status_text(ctx)}",
+             f"🧩 <b>Подгруппа:</b> {sub if sub else 'все'}",
+             f"🎭 <b>Роль:</b> {role}",
+             ("\nФИО необязательно для расписания. " + ("Подтверждённое ФИО нужно для заданий и оценок преподавателей." if ctx.repo.flag("rating_enabled") else "Подтверждённое ФИО нужно для раздела заданий.")) if not ctx.is_admin else ""]
+    kb: Kb = [
+        [Btn("🎓 Моя сессия", "me:session")],
+        [Btn("✏️ Изменить ФИО", "me:fio")],
+        [Btn("🔄 Сменить группу", "me:grp")],
+        [Btn("Все" + (" ✅" if not sub else ""), "me:sub:0"),
+         Btn("1" + (" ✅" if sub == 1 else ""), "me:sub:1"),
+         Btn("2" + (" ✅" if sub == 2 else ""), "me:sub:2")],
+        nav("me:menu"),
+    ]
     if not ctx.user.get("fio"):
-        kb.insert(1, [Btn("✏️ Указать ФИО", "r:redo")])
-    return Screen("\n".join(lines), kb)
+        kb.insert(2, [Btn("✏️ Указать ФИО", "r:redo")])
+    return Screen("\n".join(line for line in lines if line), kb)
+
+
+async def session_screen(ctx: Ctx) -> Screen:
+    """Персональное расписание зачётов, экзаменов и консультаций своей группы."""
+    gid = ctx.user.get("group_id")
+    if not gid:
+        return Screen("<b>🎓 Моя сессия</b>\nСначала выберите учебную группу в профиле.",
+                      [[Btn("👤 Открыть профиль", "me:prof")], nav("m:home")])
+
+    group = await ctx.group()
+    subgroup = ctx.user.get("subgroup")
+    kinds = ("экзамен", "зачет", "дифференц", "консультац", "аттестация")
+    rows = await ctx.repo.upcoming_kind(int(gid), tu.iso(ctx.today), kinds, 60)
+    rows = [row for row in rows
+            if not row.get("cancelled")
+            and (row.get("subgroup") is None or subgroup is None or row.get("subgroup") == subgroup)]
+
+    enabled = bool(ctx.user.get("session_notify", 0))
+    group_name = fm.esc(group["name"]) if group else "ваша группа"
+    lines = [
+        "<b>🎓 Моя сессия</b>",
+        f"👥 <b>{group_name}</b>" + (f" · подгруппа {subgroup}" if subgroup else ""),
+        "Экзамены, зачёты и консультации из расписания вашей группы.",
+        f"🔔 Напоминания о сессии: <b>{'включены' if enabled else 'выключены'}</b>",
+        "",
+    ]
+    if rows:
+        lines.append(f"Найдено событий: <b>{len(rows)}</b>")
+        for lesson in rows:
+            day = tu.parse_iso(lesson["day"])
+            lines.append(f"📅 <b>{tu.DAYS_FULL[day.weekday()]}, {tu.fmt_date(day)}</b>")
+            lines.extend(fm._lesson_compact_lines(lesson))
+    else:
+        lines.extend([
+            "Пока нет опубликованных дат зачётов и экзаменов.",
+            "Как только они появятся в расписании группы, бот покажет их здесь.",
+        ])
+
+    notify_label = "🔔 Выключить напоминания" if enabled else "🔔 Включить напоминания"
+    kb: Kb = [
+        [Btn(notify_label, "me:session:notify")],
+        [Btn("🔄 Обновить", "me:session")],
+        [Btn("👤 Профиль", "me:prof"), Btn("🏠 Меню", "m:home")],
+    ]
+    return Screen("\n".join(lines), kb, rich=True)
 
 
 def _tick(on: bool) -> str:
@@ -349,6 +399,14 @@ async def on_cb_me(ctx: Ctx, parts: list[str]) -> Out:
         return Out(screen=await more_menu(ctx), clear_state=True)
     if act == "prof":
         return Out(screen=await profile_screen(ctx))
+    if act == "session":
+        if len(parts) > 1 and parts[1] == "notify":
+            enabled = not bool(ctx.user.get("session_notify", 0))
+            await repo.update_user(ctx.uid, session_notify=int(enabled))
+            ctx.user.update(await repo.get_user(ctx.uid) or {})
+            return Out(screen=await session_screen(ctx),
+                       toast="Напоминания о сессии включены" if enabled else "Напоминания о сессии выключены")
+        return Out(screen=await session_screen(ctx))
     if act == "help":
         if ctx.role == "teacher":
             return Out(screen=await logic_teacher.on_cb(ctx, ["help"]))
