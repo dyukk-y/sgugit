@@ -1,9 +1,11 @@
 """Tests for confirmed delivery through the Telegram sender queue."""
 import asyncio
 import unittest
+from types import SimpleNamespace
 
+from aiogram.exceptions import TelegramBadRequest
 from app.bot.core import Screen
-from app.bot.tg import Sender, _photo_file_id
+from app.bot.tg import Sender, _edit, _photo_file_id
 
 
 class FakeRepo:
@@ -51,6 +53,31 @@ class SenderDeliveryTests(unittest.TestCase):
             await sender.stop()
         asyncio.run(go())
 
+
+
+    def test_edit_keeps_html_parse_mode_and_never_retries_without_formatting(self):
+        async def go():
+            class EditBot:
+                def __init__(self):
+                    self.calls = []
+                    self.error = None
+
+                async def edit_message_text(self, *args, **kwargs):
+                    self.calls.append((args, kwargs))
+                    if self.error:
+                        raise self.error
+
+            bot = EditBot()
+            app = SimpleNamespace(bot=bot)
+            screen = Screen("<b>🎓 Моя сессия</b>\\n<em>Даты экзаменов</em>")
+            self.assertTrue(await _edit(app, 100, 200, screen))
+            self.assertEqual(bot.calls[-1][1]["parse_mode"], "HTML")
+
+            bot.error = TelegramBadRequest(None, "can't parse entities")
+            self.assertFalse(await _edit(app, 100, 200, screen))
+            self.assertEqual(len(bot.calls), 2)
+            self.assertNotEqual(bot.calls[-1][1].get("parse_mode"), None)
+        asyncio.run(go())
 
 if __name__ == "__main__":
     unittest.main()

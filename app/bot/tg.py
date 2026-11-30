@@ -31,7 +31,6 @@ from app.services.rich_schedule import schedule_rich_html
 log = logging.getLogger(__name__)
 MAX_TEXT = 4096
 MAX_UPLOAD = 5 * 1024 * 1024
-_TAG_RE = re.compile(r"</?[a-zA-Z][^>]*>")
 
 
 async def _answer_inline_query(query: InlineQuery, results: list) -> None:
@@ -45,12 +44,6 @@ async def _answer_inline_query(query: InlineQuery, results: list) -> None:
         log.warning("Не удалось ответить на inline query %s: %s", query.id, exc)
     except TelegramAPIError:
         log.exception("Ошибка Telegram при ответе на inline query %s", query.id)
-
-
-def strip_tags(text: str) -> str:
-    import html
-
-    return html.unescape(_TAG_RE.sub("", text))
 
 
 MOBILE_SHORT_BTN = 6
@@ -193,12 +186,11 @@ class Sender:
                     return
                 except TelegramAPIError as e:
                     log.debug("Rich notification недоступно, используем обычный текст: %s", e)
-            await self.bot.send_message(chat_id, text, reply_markup=markup)
+            await self.bot.send_message(chat_id, text, reply_markup=markup, parse_mode="HTML")
         except TelegramBadRequest as e:
             if _is(e, "can't parse entities"):
-                await self.bot.send_message(chat_id, strip_tags(text)[:MAX_TEXT], reply_markup=markup, parse_mode=None)
-            else:
-                raise
+                log.exception("Не удалось разобрать HTML исходящего сообщения для чата %s", chat_id)
+            raise
 
     async def send_pinned(self, chat_id: int, screen: Screen, unpin_at: int) -> bool:
         """Отправляет сообщение в чат и закрепляет его без звука до unpin_at (открепит фоновая задача).
@@ -211,13 +203,13 @@ class Sender:
                         chat_id=chat_id, rich_message=InputRichMessage(html=schedule_rich_html(text)))
                 except TelegramAPIError as e:
                     log.debug("Rich pinned notification недоступно, используем обычный текст: %s", e)
-                    msg = await self.bot.send_message(chat_id, text)
+                    msg = await self.bot.send_message(chat_id, text, parse_mode="HTML")
             else:
-                msg = await self.bot.send_message(chat_id, text)
+                msg = await self.bot.send_message(chat_id, text, parse_mode="HTML")
         except TelegramBadRequest as e:
-            if not _is(e, "can't parse entities"):
-                raise
-            msg = await self.bot.send_message(chat_id, strip_tags(text)[:MAX_TEXT], parse_mode=None)
+            if _is(e, "can't parse entities"):
+                log.exception("Не удалось разобрать HTML закрепляемого сообщения в чате %s", chat_id)
+            raise
         except TelegramRetryAfter as e:
             await asyncio.sleep(float(e.retry_after) + 1)
             return False
@@ -291,18 +283,14 @@ async def _edit(app: App, chat_id: int, message_id: int, scr: Screen) -> bool:
         except TelegramAPIError as e:
             log.debug("Rich edit недоступен, используем обычный текст: %s", e)
     try:
-        await app.bot.edit_message_text(text, chat_id=chat_id, message_id=message_id, reply_markup=markup)
+        await app.bot.edit_message_text(text, chat_id=chat_id, message_id=message_id, reply_markup=markup, parse_mode="HTML")
         return True
     except TelegramBadRequest as e:
         if _is(e, "message is not modified"):
             return True
         if _is(e, "can't parse entities"):
-            try:
-                await app.bot.edit_message_text(strip_tags(text), chat_id=chat_id, message_id=message_id,
-                                                reply_markup=markup, parse_mode=None)
-                return True
-            except TelegramBadRequest:
-                return False
+            log.error("Не удалось разобрать HTML при редактировании сообщения %s в чате %s", message_id, chat_id)
+            return False
         return False
 
 
@@ -327,15 +315,13 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
                     reply_markup=to_markup(scr.kb))
             except TelegramAPIError as e:
                 log.debug("Rich send недоступен, используем обычный текст: %s", e)
-                msg = await app.bot.send_message(chat_id, text, reply_markup=to_markup(scr.kb))
+                msg = await app.bot.send_message(chat_id, text, reply_markup=to_markup(scr.kb), parse_mode="HTML")
         else:
-            msg = await app.bot.send_message(chat_id, text, reply_markup=to_markup(scr.kb))
+            msg = await app.bot.send_message(chat_id, text, reply_markup=to_markup(scr.kb), parse_mode="HTML")
     except TelegramBadRequest as e:
         if _is(e, "can't parse entities"):
-            msg = await app.bot.send_message(chat_id, strip_tags(text)[:MAX_TEXT], reply_markup=to_markup(scr.kb),
-                                             parse_mode=None)
-        else:
-            raise
+            log.exception("Не удалось разобрать HTML экрана для чата %s", chat_id)
+        raise
     app.anchors[chat_id] = msg.message_id
     for stale in {old, source.message_id if source is not None else None} - {None, msg.message_id}:
         try:
@@ -364,9 +350,8 @@ async def deliver_side_effects(app: App, chat_id: int, out: Out) -> None:
             msg = await app.bot.send_message(uid, scr.text[:MAX_TEXT], reply_markup=to_markup(scr.kb), parse_mode="HTML")
         except TelegramBadRequest as e:
             if _is(e, "can't parse entities"):
-                msg = await app.bot.send_message(uid, strip_tags(scr.text)[:MAX_TEXT], reply_markup=to_markup(scr.kb), parse_mode=None)
-            else:
-                raise
+                log.exception("Не удалось разобрать HTML уведомления для пользователя %s", uid)
+            raise
         await app.repo.db.execute(
             "INSERT INTO scheduled_deletions (chat_id, message_id, delete_at) VALUES (?, ?, ?)",
             uid, msg.message_id, tu.now_ts() + max(60, int(delay)))
@@ -1410,14 +1395,15 @@ async def _reply_group(app: App, message: Message, text: str, chat: dict | None,
                 sent = await message.reply_rich(InputRichMessage(html=schedule_rich_html(text)))
             except TelegramAPIError as e:
                 log.debug("Rich reply недоступен, используем обычный текст: %s", e)
-                sent = await message.reply(text[:MAX_TEXT])
+                sent = await message.reply(text[:MAX_TEXT], parse_mode="HTML")
         else:
-            sent = await message.reply(text[:MAX_TEXT])
+            sent = await message.reply(text[:MAX_TEXT], parse_mode="HTML")
     except TelegramBadRequest as e:
         if not _is(e, "can't parse entities"):
             log.warning("Ответ в группе не отправлен: %s", e)
             return
-        sent = await message.reply(strip_tags(text)[:MAX_TEXT], parse_mode=None)
+        log.exception("Не удалось разобрать HTML ответа в чате %s", message.chat.id)
+        return None
     except TelegramAPIError as e:
         log.warning("Ответ в группе не отправлен: %s", e)
         return None
@@ -1546,8 +1532,8 @@ async def answer_due_questions(app: App) -> int:
             except TelegramBadRequest as e:
                 if not _is(e, "can't parse entities"):
                     raise
-                sent = await app.bot.send_message(p["chat_id"], strip_tags(scr.text)[:MAX_TEXT], reply_parameters=reply,
-                                                  parse_mode=None)
+                log.exception("Не удалось разобрать HTML отложенного ответа для чата %s", p["chat_id"])
+                raise
         except TelegramForbiddenError:
             await app.repo.update_chat(p["chat_id"], active=0)
             await app.repo.finish_pending(p["id"], True)

@@ -3,6 +3,9 @@ import unittest
 from datetime import datetime
 
 from app import timeutil as tu
+from app.config import Settings
+from app.bot.core import Ctx
+from app.bot.logic_user import session_screen, session_day_screen, session_all_screen, on_cb_me
 from app.db.core import Database
 from app.db.repo import Repo
 from app.db.schema import migrate
@@ -52,6 +55,75 @@ class SessionReminders(unittest.TestCase):
             self.assertEqual(len(sent), 1)
             await db.close()
 
+        asyncio.run(go())
+
+
+
+class SessionNavigation(unittest.TestCase):
+    def test_session_home_shows_dates_and_day_screen_shows_events(self):
+        async def go():
+            db = Database("sqlite:///:memory:")
+            await db.connect()
+            await migrate(db)
+            repo = Repo(db)
+            await repo.load_settings()
+            await repo.ensure_user(502)
+            group = await repo.get_or_create_group("ИС-11")
+            await repo.update_user(502, group_id=group["id"])
+            await repo.apply_lessons([
+                LessonRec("ИС-11", "2026-10-14", 1, "09:00", "10:30",
+                          "Математика", "Иванов И. И.", "310", "Экзамен", None),
+                LessonRec("ИС-11", "2026-10-16", 1, "11:00", "12:30",
+                          "Физика", "Петров П. П.", "215", "Зачёт", None),
+            ], manual=False)
+            user = await repo.get_user(502)
+            cfg = Settings("x", 1, "sqlite:///:memory:", "Asia/Novosibirsk",
+                           "https://sgugit.ru/raspisanie", 30, "/tmp/bk", "INFO")
+            ctx = Ctx(repo, cfg, user, datetime(2026, 10, 11, 12, 0, tzinfo=tu.tz()))
+
+            home = await session_screen(ctx)
+            self.assertIn("Дней с событиями: <b>2</b>", home.text)
+            self.assertNotIn("Математика", home.text)
+            buttons = [button.data for row in home.kb for button in row]
+            self.assertIn("me:session:day:2026-10-14", buttons)
+            self.assertIn("me:session:day:2026-10-16", buttons)
+            self.assertIn("me:session:all", buttons)
+            self.assertFalse(home.rich)
+
+            day = await session_day_screen(ctx, "2026-10-14")
+            self.assertIn("Математика", day.text)
+            self.assertNotIn("Физика", day.text)
+            self.assertIn("me:session:refresh:day:2026-10-14",
+                          [button.data for row in day.kb for button in row])
+
+            full = await session_all_screen(ctx)
+            self.assertIn("Математика", full.text)
+            self.assertIn("Физика", full.text)
+            self.assertFalse(full.rich)
+
+            refreshed = await on_cb_me(ctx, ["session", "refresh", "day", "2026-10-14"])
+            self.assertIn("Математика", refreshed.screen.text)
+            self.assertEqual(refreshed.toast, "Сессия обновлена")
+            await db.close()
+        asyncio.run(go())
+
+    def test_invalid_or_empty_session_date_returns_home(self):
+        async def go():
+            db = Database("sqlite:///:memory:")
+            await db.connect()
+            await migrate(db)
+            repo = Repo(db)
+            await repo.ensure_user(503)
+            group = await repo.get_or_create_group("ИС-11")
+            await repo.update_user(503, group_id=group["id"])
+            user = await repo.get_user(503)
+            cfg = Settings("x", 1, "sqlite:///:memory:", "Asia/Novosibirsk",
+                           "https://sgugit.ru/raspisanie", 30, "/tmp/bk", "INFO")
+            ctx = Ctx(repo, cfg, user, datetime(2026, 10, 11, 12, 0, tzinfo=tu.tz()))
+            screen = await session_day_screen(ctx, "not-a-date")
+            self.assertIn("Моя сессия", screen.text)
+            self.assertIn("Пока нет опубликованных дат", screen.text)
+            await db.close()
         asyncio.run(go())
 
 
