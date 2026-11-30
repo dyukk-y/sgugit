@@ -311,8 +311,8 @@ def parse_directory_file(filename: str, data: bytes) -> tuple[list[dict], list[d
 OFFICIAL_STAFF_URL = "https://sgugit.ru/sveden/employees/pps/index.html"
 
 
-def parse_official_staff_table(html: str) -> list[dict]:
-    """Читает ФИО и должность из явно подписанных колонок официального реестра СГУГиТ."""
+def parse_official_staff_table(html: str, page_url: str = OFFICIAL_STAFF_URL) -> list[dict]:
+    """Читает ФИО, должность и персональную ссылку из официального реестра СГУГиТ."""
     from bs4 import BeautifulSoup
 
     soup = BeautifulSoup(html, "lxml")
@@ -334,21 +334,28 @@ def parse_official_staff_table(html: str) -> list[dict]:
             cells = row.find_all(["th", "td"], recursive=False)
             if max(name_idx, position_idx) >= len(cells):
                 continue
-            name = _clean(cells[name_idx].get_text(" ", strip=True), 100)
+            name_cell = cells[name_idx]
+            name = _clean(name_cell.get_text(" ", strip=True), 100)
             position = _clean(cells[position_idx].get_text(" ", strip=True), 160)
             if not name or not FIO_RE.fullmatch(" ".join(name.split())) or not position:
                 continue
-            # Не допускаем случайного попадания учёной степени/звания: берём значение
-            # только из колонки, заголовок которой явно содержит «Занимаемая должность».
+            profile_url = ""
+            anchor = name_cell.find("a", href=True)
+            if anchor:
+                candidate = urljoin(page_url, anchor["href"])
+                parsed = urlparse(candidate)
+                if parsed.scheme == "https" and parsed.hostname == "sgugit.ru":
+                    profile_url = candidate
+            # Должность берётся только из явно подписанной колонки.
             key = " ".join(name.casefold().replace("ё", "е").split())
-            staff[key] = {"name": name, "position": position}
+            staff[key] = {"name": name, "position": position, "url": profile_url}
         if staff:
             return list(staff.values())
     raise DirectoryError("На официальной странице не найдена таблица с колонками ФИО и «Занимаемая должность».")
 
 
 async def crawl_official_staff(url: str = OFFICIAL_STAFF_URL) -> tuple[list[dict], list[dict]]:
-    """Один HTTP-запрос к официальному реестру; возвращает только ФИО и должности."""
+    """Читает официальный реестр и карточки преподавателей для ссылок на кафедры."""
     import httpx
 
     async with httpx.AsyncClient(follow_redirects=True, max_redirects=10, timeout=30,
@@ -356,7 +363,28 @@ async def crawl_official_staff(url: str = OFFICIAL_STAFF_URL) -> tuple[list[dict
                                           "Accept-Language": "ru"}) as client:
         response = await client.get(url)
         response.raise_for_status()
-        staff = parse_official_staff_table(response.text)
+        staff = parse_official_staff_table(response.text, str(response.url))
+        sem = asyncio.Semaphore(4)
+
+        async def enrich(item: dict) -> dict:
+            profile = item.get("url") or ""
+            if profile:
+                try:
+                    async with sem:
+                        page = await client.get(profile)
+                        page.raise_for_status()
+                    unit, unit_url = parse_teacher_page(page.text, profile)
+                    item["unit"], item["unit_url"] = unit, unit_url
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("Карточка преподавателя %s не прочитана: %s", item.get("name"), exc)
+            return item
+
+        staff = await asyncio.gather(*(enrich(item) for item in staff))
     if len(staff) < 20:
         raise DirectoryError(f"В официальном реестре найдено подозрительно мало записей ({len(staff)}); база не изменена.")
-    return staff, []
+    units: dict[str, dict] = {}
+    for item in staff:
+        unit = _clean(item.get("unit", ""), 160)
+        if unit and unit not in units:
+            units[unit] = {"name": unit, "room": "", "url": item.get("unit_url", "")}
+    return staff, list(units.values())
