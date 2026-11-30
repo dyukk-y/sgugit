@@ -125,6 +125,30 @@ def parse_teacher_page(html: str, page_url: str) -> tuple[str, str]:
     return "", ""
 
 
+def parse_teacher_position(html: str) -> str:
+    """Извлекает должность из карточки сотрудника; не подменяет её учёной степенью."""
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(html, "lxml")
+    labels = soup.find_all(string=re.compile(r"^\s*должност\w*\s*[:：]?\s*$", re.I))
+    for node in labels:
+        holder = node.parent
+        scopes = [holder, holder.find_next_sibling(), holder.parent,
+                  holder.parent.find_next_sibling() if holder.parent else None]
+        for scope in scopes:
+            if scope is None or not hasattr(scope, "get_text"):
+                continue
+            value = _clean(scope.get_text(" ", strip=True), 120)
+            value = re.sub(r"^должност\w*\s*[:：-]?\s*", "", value, flags=re.I)
+            if value and value.casefold() not in {"должность", "должности"}:
+                return value
+    full = _clean(soup.get_text(" ", strip=True), 12000)
+    match = re.search(
+        r"должност\w*\s*[:：-]\s*(.{2,100}?)(?=\s+(?:структурное подразделение|наименование структурного подразделения|ученая степень|учёная степень|звание|перечень преподаваемых|$))",
+        full, re.I)
+    return _clean(match.group(1), 100) if match else ""
+
+
 def parse_unit_page(html: str) -> str:
     """Кабинет (при возможности с корпусом) со страницы структурного подразделения."""
     from bs4 import BeautifulSoup
@@ -199,17 +223,19 @@ async def crawl_directory(list_url: str, fetch=None) -> tuple[list[dict], list[d
         if not teachers:
             raise DirectoryError("На странице не найден список преподавателей (структура сайта незнакома боту).")
 
-        async def one(name: str, link: str) -> tuple[str, str, str]:
+        async def one(name: str, link: str) -> tuple[str, str, str, str]:
             try:
-                unit, unit_url = parse_teacher_page(await fetch(link), link)
+                html = await fetch(link)
+                unit, unit_url = parse_teacher_page(html, link)
+                position = parse_teacher_position(html)
             except Exception as e:  # noqa: BLE001
                 log.warning("Карточка %s не прочитана: %s", name, e)
-                return name, "", ""
-            return name, unit, unit_url
+                return name, "", "", ""
+            return name, unit, unit_url, position
 
         results = await asyncio.gather(*(one(n, u) for n, u in teachers.items()))
         units: dict[str, dict] = {}
-        for _, unit, unit_url in results:
+        for _, unit, unit_url, _position in results:
             if unit and unit not in units and len(units) < MAX_UNITS:
                 units[unit] = {"name": unit, "room": "", "url": unit_url}
 
@@ -222,8 +248,8 @@ async def crawl_directory(list_url: str, fetch=None) -> tuple[list[dict], list[d
                 log.warning("Страница подразделения %s не прочитана: %s", u["name"], e)
 
         await asyncio.gather(*(room_of(u) for u in units.values()))
-        staff = [{"name": n, "unit": unit, "url": link} for (n, unit, _), link in
-                 zip(results, (teachers[n] for n, _, _ in results))]
+        staff = [{"name": n, "unit": unit, "url": teachers[n], "position": position}
+                 for n, unit, _unit_url, position in results]
         return staff, list(units.values())
     finally:
         if close:
@@ -235,6 +261,7 @@ _HEADERS = {
     "name": ("фио", "преподаватель", "фамилия имя отчество", "сотрудник"),
     "unit": ("подразделение", "структурное подразделение", "кафедра"),
     "room": ("кабинет", "аудитория", "ауд", "каб"),
+    "position": ("должность", "должность преподавателя", "занимаемая должность"),
 }
 
 
@@ -261,7 +288,7 @@ def parse_directory_rows(rows: list[list[str]]) -> tuple[list[dict], list[dict],
             if len(errors) >= 10:
                 break
             continue
-        staff.append({"name": name, "unit": unit, "url": ""})
+        staff.append({"name": name, "unit": unit, "url": "", "position": get("position")})
         if unit:
             u = units.setdefault(unit, {"name": unit, "room": "", "url": ""})
             if room and not u["room"]:
