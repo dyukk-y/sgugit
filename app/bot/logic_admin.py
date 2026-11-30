@@ -763,9 +763,9 @@ async def on_cb(ctx: Ctx, parts: list[str]) -> Out:
         if not _need(ctx, "schedule"):
             return _deny()
         return Out(screen=Screen(
-            "<b>🎓 Импорт расписания сессии</b>\\n"
-            "Пришлите XLSX, CSV, DOCX, PDF или фото/скан PNG/JPG.\\n\\n"
-            "Нужны колонки: <b>Группа · Дата · Предмет</b>. Время, преподаватель, аудитория, вид аттестации и подгруппа — дополнительные.\\n"
+            "<b>🎓 Импорт расписания сессии</b>\n"
+            "Пришлите XLSX, CSV, DOCX, PDF или фото/скан PNG/JPG.\n\n"
+            "Нужны колонки: <b>Группа · Дата · Предмет</b>. Время, преподаватель, аудитория, вид аттестации и подгруппа — дополнительные.\n"
             "Бот распознает документ и покажет предварительный просмотр. Публикация произойдёт только после вашего подтверждения.",
             [nav("ad:sch")]), state="ad:session_import", state_data={})
     if act == "sessok":
@@ -776,7 +776,7 @@ async def on_cb(ctx: Ctx, parts: list[str]) -> Out:
             return Out(screen=Screen("Предпросмотр устарел. Загрузите файл ещё раз.", [nav("ad:sch")]), clear_state=True)
         count = await repo.import_session_events(data["events"], data["digest"])
         await repo.audit(ctx.uid, "session_import", f"{data.get('filename', 'file')}:{count}")
-        return Out(screen=Screen(f"🎓 Импортировано событий сессии: <b>{count}</b>.\\nОни доступны студентам соответствующих групп.", [nav("ad:sch")]), clear_state=True)
+        return Out(screen=Screen(f"🎓 Импортировано событий сессии: <b>{count}</b>.\nОни доступны студентам соответствующих групп.", [nav("ad:sch")]), clear_state=True)
     if act == "sesscancel":
         return Out(screen=Screen("Импорт отменён. Ничего не опубликовано.", [nav("ad:sch")]), clear_state=True)
     if act == "sync":
@@ -1557,9 +1557,9 @@ async def on_document(ctx: Ctx, state: str, filename: str, data: bytes) -> Out:
             return Out(screen=Screen(f"Не удалось распознать файл: {fm.esc(str(e)[:250])}", [nav("ad:sch")]),
                        state=state, state_data={})
         if errors or not events:
-            detail = "\\n".join(fm.esc(x) for x in errors[:10]) or "События не найдены."
-            return Out(screen=Screen("<b>Не удалось подготовить безопасный импорт.</b>\\n" + detail +
-                                     "\\n\\nНичего не опубликовано. Проверьте заголовки и качество скана.", [nav("ad:sch")]),
+            detail = "\n".join(fm.esc(x) for x in errors[:10]) or "События не найдены."
+            return Out(screen=Screen("<b>Не удалось подготовить безопасный импорт.</b>\n" + detail +
+                                     "\n\nНичего не опубликовано. Проверьте заголовки и качество скана.", [nav("ad:sch")]),
                        state=state, state_data={})
         if len(events) > 500:
             return Out(screen=Screen("В одном файле допускается не более 500 событий. Разделите документ и загрузите частями.", [nav("ad:sch")]),
@@ -1577,8 +1577,8 @@ async def on_document(ctx: Ctx, state: str, filename: str, data: bytes) -> Out:
             preview.append(f"• {fm.esc(item['group'])} · {when}{clock} · {fm.esc(item['subject'][:80])}")
         if len(events) > 12:
             preview.append(f"…и ещё {len(events) - 12}")
-        preview.append("\\nПроверьте особенно даты и соответствие групп. Только подтверждённые данные попадут студентам.")
-        return Out(screen=Screen("\\n".join(preview),
+        preview.append("\nПроверьте особенно даты и соответствие групп. Только подтверждённые данные попадут студентам.")
+        return Out(screen=Screen("\n".join(preview),
                                  [[Btn("✅ Подтвердить импорт", "ad:sessok")],
                                   [Btn("❌ Отменить", "ad:sesscancel")]]),
                    state="ad:session_preview",

@@ -66,6 +66,11 @@ async def card(ctx: Ctx, tid: int, mode: str = "m", page: int = 0) -> Out:
     staff = await ctx.repo.db.fetchone(
         "SELECT url, unit FROM staff WHERE lower(replace(name, 'ё', 'е')) = lower(replace(?, 'ё', 'е')) "
         "ORDER BY updated_at DESC LIMIT 1", t["name"])
+    if not staff:
+        from app.db.repo import name_parts
+        surname, initials = name_parts(t["name"])
+        matches = await ctx.repo.find_staff(surname, initials) if surname else []
+        staff = matches[0] if len(matches) == 1 else None
     profile_url = (staff or {}).get("url") or ""
     if profile_url.startswith("https://sgugit.ru/"):
         name_html = f'<a href="{fm.esc(profile_url)}">{fm.esc(t["name"])}</a>'

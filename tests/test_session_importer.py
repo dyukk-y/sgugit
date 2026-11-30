@@ -1,5 +1,8 @@
 import asyncio
+import inspect
 import unittest
+
+from app.bot import logic_admin
 
 from app.db.core import Database
 from app.db.repo import Repo
@@ -8,6 +11,10 @@ from app.providers import session_importer
 
 
 class SessionImportParser(unittest.TestCase):
+    def test_admin_session_messages_use_real_line_breaks(self):
+        # A doubled escape renders the two characters "\\n" in Telegram instead of a new line.
+        self.assertNotIn("\\\\n", inspect.getsource(logic_admin))
+
     def test_csv_accepts_date_only_session_rows(self):
         raw = (
             "Группа;Дата;Дисциплина;Вид;Преподаватель;Аудитория\n"

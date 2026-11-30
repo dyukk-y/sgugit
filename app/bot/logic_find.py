@@ -33,8 +33,12 @@ async def _directory_lines(ctx: Ctx, staff_row: dict | None) -> list[str]:
     if not unit:
         return ["🏛 Структурное подразделение в справочнике не указано."]
     label = "Кафедра" if "кафедр" in unit.casefold() else "Подразделение"
-    lines = [f"🏛 <b>{label}</b>\n{fm.esc(unit)}"]
     u = await ctx.repo.get_unit(unit)
+    unit_url = (u or {}).get("url") or ""
+    unit_value = fm.esc(unit)
+    if unit_url.startswith("https://sgugit.ru/"):
+        unit_value = f'<a href="{fm.esc(unit_url)}">{unit_value}</a>'
+    lines = [f"🏛 <b>{label}</b>\n{unit_value}"]
     if u and u.get("room"):
         room = fm.esc(u["room"]).replace("кабинет №", "").strip()
         if not room.casefold().startswith("корпус "):
@@ -116,7 +120,11 @@ async def teacher_answer(ctx: Ctx, query: str, day: date | None = None) -> Scree
             match = [s for s in staff if same_person((s["surname"], s["initials"]), key)]
             staff_row = match[0] if match else None
         position = (staff_row.get("position") or "").strip() if staff_row else ""
-        name_line = f"🧑‍🏫 <b>{fm.esc(info['name'])}</b>"
+        name_value = fm.esc(info["name"])
+        profile_url = (staff_row or {}).get("url") or ""
+        if profile_url.startswith("https://sgugit.ru/"):
+            name_value = f'<a href="{fm.esc(profile_url)}">{name_value}</a>'
+        name_line = f"🧑‍🏫 <b>{name_value}</b>"
         if position:
             name_line += f" · {fm.esc(position)}"
         lines = [name_line]

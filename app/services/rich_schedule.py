@@ -25,8 +25,10 @@ def _lesson_card(lines: list[str]) -> str:
 
 def schedule_rich_html(text: str) -> str:
     """Преобразует экраны расписания в rich-блоки с днями и карточками занятий."""
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    if not lines:
+    # Keep empty lines: in Rich Messages consecutive paragraphs otherwise visually
+    # collapse together on profile, help, session and other non-schedule screens.
+    lines = [line.strip() for line in text.splitlines()]
+    if not any(lines):
         return ""
 
     blocks: list[str] = []
@@ -55,6 +57,13 @@ def schedule_rich_html(text: str) -> str:
     current_day_title = ""
 
     for index, line in enumerate(lines):
+        if not line:
+            if day_open:
+                current_day_lines.append("")
+            else:
+                loose_lines.append("")
+            continue
+
         if index == 0 and line.startswith("<b>") and "</b>" in line:
             end = line.find("</b>")
             # Не используем h1: в Telegram он визуально непропорционально крупный.
@@ -88,6 +97,10 @@ def _render_day_lines(lines: list[str]) -> str:
     index = 0
     while index < len(lines):
         line = lines[index]
+        if not line:
+            rendered.append("<p> </p>")
+            index += 1
+            continue
         if _LESSON_HEAD.match(line):
             card = [line]
             index += 1
