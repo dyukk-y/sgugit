@@ -360,7 +360,7 @@ def _session_header(group: dict | None, subgroup: int | None, enabled: bool) -> 
 async def session_screen(ctx: Ctx) -> Screen:
     """Главное меню сессии: сначала только даты, подробности открываются отдельно."""
     if not ctx.user.get("group_id"):
-        return Screen("<b>🎓 Моя сессия</b>\\nСначала выберите учебную группу в профиле.",
+        return Screen("<b>🎓 Моя сессия</b>\nСначала выберите учебную группу в профиле.",
                       [[Btn("👤 Открыть профиль", "me:prof")], nav("m:home")])
 
     group, rows = await _session_rows(ctx)
@@ -388,7 +388,7 @@ async def session_screen(ctx: Ctx) -> Screen:
         [Btn("🔄 Обновить", "me:session:refresh")],
         [Btn("👤 Профиль", "me:prof"), Btn("🏠 Меню", "m:home")],
     ])
-    return Screen("\\n".join(lines), kb)
+    return Screen("\n".join(lines), kb)
 
 
 async def session_day_screen(ctx: Ctx, day_text: str) -> Screen:
@@ -414,7 +414,7 @@ async def session_day_screen(ctx: Ctx, day_text: str) -> Screen:
         [Btn("🔄 Обновить", f"me:session:refresh:day:{selected.isoformat()}")],
         [Btn("👤 Профиль", "me:prof"), Btn("🏠 Меню", "m:home")],
     ]
-    return Screen("\\n".join(lines), kb)
+    return Screen("\n".join(lines), kb)
 
 
 async def session_all_screen(ctx: Ctx) -> Screen:
@@ -441,7 +441,7 @@ async def session_all_screen(ctx: Ctx) -> Screen:
         [Btn("🔄 Обновить", "me:session:refresh:all")],
         [Btn("👤 Профиль", "me:prof"), Btn("🏠 Меню", "m:home")],
     ]
-    return Screen("\\n".join(lines), kb)
+    return Screen("\n".join(lines), kb)
 
 
 def _tick(on: bool) -> str:
@@ -495,12 +495,24 @@ async def on_cb_me(ctx: Ctx, parts: list[str]) -> Out:
     if act == "prof":
         return Out(screen=await profile_screen(ctx))
     if act == "session":
-        if len(parts) > 1 and parts[1] == "notify":
+        action = parts[1] if len(parts) > 1 else ""
+        if action == "notify":
             enabled = not bool(ctx.user.get("session_notify", 0))
             await repo.update_user(ctx.uid, session_notify=int(enabled))
             ctx.user.update(await repo.get_user(ctx.uid) or {})
             return Out(screen=await session_screen(ctx),
                        toast="Напоминания о сессии включены" if enabled else "Напоминания о сессии выключены")
+        if action == "day" and len(parts) > 2:
+            return Out(screen=await session_day_screen(ctx, parts[2]))
+        if action == "all":
+            return Out(screen=await session_all_screen(ctx))
+        if action == "refresh":
+            view = parts[2] if len(parts) > 2 else ""
+            if view == "day" and len(parts) > 3:
+                return Out(screen=await session_day_screen(ctx, parts[3]), toast="Сессия обновлена")
+            if view == "all":
+                return Out(screen=await session_all_screen(ctx), toast="Сессия обновлена")
+            return Out(screen=await session_screen(ctx), toast="Сессия обновлена")
         return Out(screen=await session_screen(ctx))
     if act == "help":
         if ctx.role == "teacher":
