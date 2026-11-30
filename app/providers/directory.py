@@ -130,7 +130,7 @@ def parse_teacher_position(html: str) -> str:
     from bs4 import BeautifulSoup
 
     soup = BeautifulSoup(html, "lxml")
-    labels = soup.find_all(string=re.compile(r"^\\s*должност\\w*\\s*[:：]?\\s*$", re.I))
+    labels = soup.find_all(string=re.compile(r"^\s*должност\w*\s*[:：]?\s*$", re.I))
     for node in labels:
         holder = node.parent
         scopes = [holder, holder.find_next_sibling(), holder.parent,
@@ -139,12 +139,12 @@ def parse_teacher_position(html: str) -> str:
             if scope is None or not hasattr(scope, "get_text"):
                 continue
             value = _clean(scope.get_text(" ", strip=True), 120)
-            value = re.sub(r"^должност\\w*\\s*[:：-]?\\s*", "", value, flags=re.I)
+            value = re.sub(r"^должност\w*\s*[:：-]?\s*", "", value, flags=re.I)
             if value and value.casefold() not in {"должность", "должности"}:
                 return value
     full = _clean(soup.get_text(" ", strip=True), 12000)
     match = re.search(
-        r"должност\\w*\\s*[:：-]\\s*(.{2,100}?)(?=\\s+(?:структурное подразделение|наименование структурного подразделения|ученая степень|учёная степень|звание|перечень преподаваемых|$))",
+        r"должност\w*\s*[:：-]\s*(.{2,100}?)(?=\s+(?:структурное подразделение|наименование структурного подразделения|ученая степень|учёная степень|звание|перечень преподаваемых|$))",
         full, re.I)
     return _clean(match.group(1), 100) if match else ""
 
