@@ -56,6 +56,24 @@ def _rows_from_text(text: str) -> list[list[str]]:
     return out
 
 
+def _ocr_fallback_rows(text: str) -> list[list[str]]:
+    """Распознаёт типичную строку скана: группа + полная дата + название дисциплины."""
+    group_re = re.compile(r"(?<![А-ЯЁA-Z0-9])[А-ЯЁA-Z]{1,5}[-–]?[0-9]{1,3}(?:[./][0-9]{1,3})?(?![А-ЯЁA-Z0-9])", re.I)
+    date_re = re.compile(r"(?<![0-9])[0-3]?[0-9][./][01]?[0-9][./](?:19|20)[0-9]{2}(?![0-9])")
+    rows = [["Группа", "Дата", "Предмет"]]
+    for line in text.splitlines():
+        gm, dm = group_re.search(line), date_re.search(line)
+        if not gm or not dm:
+            continue
+        subject = line
+        for match in sorted((gm, dm), key=lambda x: x.start(), reverse=True):
+            subject = subject[:match.start()] + " " + subject[match.end():]
+        subject = re.sub(r"\s+", " ", subject).strip(" .,:;|—-")
+        if len(subject) >= 3:
+            rows.append([gm.group(0).replace("–", "-"), dm.group(0), subject])
+    return rows if len(rows) > 1 else []
+
+
 def _read_xlsx(data: bytes) -> list[list[str]]:
     from openpyxl import load_workbook
     wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
@@ -104,7 +122,8 @@ def _read_pdf(data: bytes) -> list[list[str]]:
             image = ImageEnhance.Contrast(ImageOps.grayscale(image)).enhance(1.7)
             chunks.append(pytesseract.image_to_string(image, lang="rus+eng", config="--psm 6"))
         text = "\n".join(chunks)
-    return _rows_from_text(text)
+    rows = _rows_from_text(text)
+    return rows if any(_header(row) for row in rows[:30]) else _ocr_fallback_rows(text)
 
 
 def _parse_rows(rows: list[list[str]]) -> tuple[list[dict], list[str]]:
@@ -164,7 +183,10 @@ def parse_file(filename: str, data: bytes) -> tuple[list[dict], list[str], str]:
     elif name.endswith(".pdf"):
         rows = _read_pdf(data)
     elif name.endswith((".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp")):
-        rows = _rows_from_text(_ocr_image(data))
+        text = _ocr_image(data)
+        rows = _rows_from_text(text)
+        if not any(_header(row) for row in rows[:30]):
+            rows = _ocr_fallback_rows(text)
     else:
         raise ValueError("Форматы сессии: XLSX, CSV, DOCX, PDF, PNG, JPG, TIFF.")
     events, errors = _parse_rows(rows)
