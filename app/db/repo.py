@@ -477,6 +477,37 @@ class Repo:
         out = [r for r in rows if any(k in r["kind"].lower().replace("ё", "е") for k in kinds)]
         return out[:limit]
 
+    async def import_session_events(self, events: list[dict], source_hash: str, source: str = "admin_file") -> int:
+        """Заменяет события источника в пределах дат файла только для затронутых групп."""
+        if not events:
+            return 0
+        grouped: dict[int, list[dict]] = {}
+        for event in events:
+            group = await self.get_or_create_group(event["group"])
+            grouped.setdefault(int(group["id"]), []).append(event)
+        imported = 0
+        async with self.db.tx() as tx:
+            for gid, items in grouped.items():
+                first, last = min(x["day"] for x in items), max(x["day"] for x in items)
+                await tx.execute(
+                    "DELETE FROM session_events WHERE group_id = ? AND day >= ? AND day <= ? AND source = ?",
+                    (gid, first, last, source))
+                for item in items:
+                    await tx.execute(
+                        "INSERT INTO session_events (group_id, day, start_t, end_t, subject, teacher, room, kind, "
+                        "subgroup, source, source_hash, imported_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (gid, item["day"], item.get("start"), item.get("end"), item["subject"],
+                         item.get("teacher", ""), item.get("room", ""), item.get("kind") or "Экзамен/зачёт",
+                         item.get("subgroup"), source, source_hash, now_ts()))
+                    imported += 1
+        return imported
+
+    async def upcoming_session_events(self, gid: int, from_day: str, limit: int = 100) -> list[dict]:
+        return await self.db.fetchall(
+            "SELECT id, day, start_t, end_t, subject, teacher, room, kind, subgroup "
+            "FROM session_events WHERE group_id = ? AND day >= ? ORDER BY day, COALESCE(start_t, ''), subject LIMIT ?",
+            gid, from_day, limit)
+
     async def next_lessons(self, gid: int, from_day: str, days: int = 21, subgroup: int | None = None) -> list[dict]:
         d2 = iso(date.fromisoformat(from_day) + timedelta(days=days))
         return await self.lessons_range(gid, from_day, d2, subgroup)
