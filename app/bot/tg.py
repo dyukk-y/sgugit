@@ -31,7 +31,6 @@ from app.services.rich_schedule import schedule_rich_html
 log = logging.getLogger(__name__)
 MAX_TEXT = 4096
 MAX_UPLOAD = 5 * 1024 * 1024
-_TAG_RE = re.compile(r"</?[a-zA-Z][^>]*>")
 
 
 async def _answer_inline_query(query: InlineQuery, results: list) -> None:
@@ -45,12 +44,6 @@ async def _answer_inline_query(query: InlineQuery, results: list) -> None:
         log.warning("Не удалось ответить на inline query %s: %s", query.id, exc)
     except TelegramAPIError:
         log.exception("Ошибка Telegram при ответе на inline query %s", query.id)
-
-
-def strip_tags(text: str) -> str:
-    import html
-
-    return html.unescape(_TAG_RE.sub("", text))
 
 
 MOBILE_SHORT_BTN = 6
@@ -1402,9 +1395,9 @@ async def _reply_group(app: App, message: Message, text: str, chat: dict | None,
                 sent = await message.reply_rich(InputRichMessage(html=schedule_rich_html(text)))
             except TelegramAPIError as e:
                 log.debug("Rich reply недоступен, используем обычный текст: %s", e)
-                sent = await message.reply(text[:MAX_TEXT])
+                sent = await message.reply(text[:MAX_TEXT], parse_mode="HTML")
         else:
-            sent = await message.reply(text[:MAX_TEXT])
+            sent = await message.reply(text[:MAX_TEXT], parse_mode="HTML")
     except TelegramBadRequest as e:
         if not _is(e, "can't parse entities"):
             log.warning("Ответ в группе не отправлен: %s", e)
