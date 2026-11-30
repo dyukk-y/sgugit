@@ -159,13 +159,16 @@ def start_all(app: tg.App, sync: SyncService, directory: DirectorySync, notifier
         await sync.run_once()
 
     async def directory_job() -> None:
-        if repo.setting("dir_source") == "file":
-            return  # справочник загружен файлом: автоматически не перезаписываем
-        last = int(repo.setting("dir_last_ok") or 0)
-        if tu.now_ts() - last >= 6 * 86400:  # раз в неделю
+        # Должности берём из отдельной официальной таблицы и сохраняем в БД.
+        # Проверяем сайт не чаще раза в 7 дней; после ошибки повторяем не чаще раза в сутки.
+        now = tu.now_ts()
+        last_ok = int(repo.setting("dir_positions_last_ok") or 0)
+        last_try = int(repo.setting("dir_positions_last_try") or 0)
+        if now - last_ok >= 7 * 86400 and now - last_try >= 86400:
+            await repo.set_setting("dir_positions_last_try", str(now))
             ok, msg = await directory.run_once()
             if not ok:
-                await repo.set_setting("dir_last_try", str(tu.now_ts()))
+                log.warning("Официальные должности не обновлены: %s", msg)
 
     async def notify_job() -> None:
         await notifier.tick()
