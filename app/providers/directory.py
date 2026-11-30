@@ -223,13 +223,15 @@ async def crawl_directory(list_url: str, fetch=None) -> tuple[list[dict], list[d
         if not teachers:
             raise DirectoryError("На странице не найден список преподавателей (структура сайта незнакома боту).")
 
-        async def one(name: str, link: str) -> tuple[str, str, str]:
+        async def one(name: str, link: str) -> tuple[str, str, str, str]:
             try:
-                unit, unit_url = parse_teacher_page(await fetch(link), link)
+                html = await fetch(link)
+                unit, unit_url = parse_teacher_page(html, link)
+                position = parse_teacher_position(html)
             except Exception as e:  # noqa: BLE001
                 log.warning("Карточка %s не прочитана: %s", name, e)
-                return name, "", ""
-            return name, unit, unit_url
+                return name, "", "", ""
+            return name, unit, unit_url, position
 
         results = await asyncio.gather(*(one(n, u) for n, u in teachers.items()))
         units: dict[str, dict] = {}
