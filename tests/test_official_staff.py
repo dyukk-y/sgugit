@@ -39,7 +39,7 @@ class OfficialStaffTableTests(unittest.IsolatedAsyncioTestCase):
         </table>
         """
         self.assertEqual(parse_official_staff_table(html),
-                         [{"name": "Петров Петр Петрович", "position": "Ассистент"}])
+                         [{"name": "Петров Петр Петрович", "position": "Ассистент", "url": ""}])
 
     async def test_repository_persists_positions_without_erasing_units(self):
         from app.db.core import Database
