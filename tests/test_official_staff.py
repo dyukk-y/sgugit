@@ -38,6 +38,36 @@ class OfficialStaffTableTests(unittest.TestCase):
         self.assertEqual(parse_official_staff_table(html),
                          [{"name": "Петров Петр Петрович", "position": "Ассистент"}])
 
+    async def test_repository_persists_positions_without_erasing_units(self):
+        from app.db.core import Database
+        from app.db.repo import Repo
+        from app.db.schema import migrate
+
+        db = Database("sqlite:///:memory:")
+        await db.connect()
+        try:
+            await migrate(db)
+            repo = Repo(db)
+            await repo.load_settings()
+            await repo.replace_directory(
+                [{"name": "Иванов Иван Иванович", "unit": "Кафедра геодезии", "url": "", "position": ""}],
+                [{"name": "Кафедра геодезии", "room": "каб. 215", "url": ""}],
+            )
+            changed = await repo.update_staff_positions([
+                {"name": "Иванов Иван Иванович", "position": "Старший преподаватель"},
+                {"name": "Петров Петр Петрович", "position": "Доцент"},
+            ])
+            self.assertEqual(changed, 2)
+            ivanov = await db.fetchone("SELECT * FROM staff WHERE name = ?", "Иванов Иван Иванович")
+            petrov = await db.fetchone("SELECT * FROM staff WHERE name = ?", "Петров Петр Петрович")
+            self.assertEqual(ivanov["position"], "Старший преподаватель")
+            self.assertEqual(ivanov["unit"], "Кафедра геодезии")
+            self.assertEqual(petrov["position"], "Доцент")
+            unit = await db.fetchone("SELECT * FROM units WHERE name = ?", "Кафедра геодезии")
+            self.assertEqual(unit["room"], "каб. 215")
+        finally:
+            await db.close()
+
 
 if __name__ == "__main__":
     unittest.main()
