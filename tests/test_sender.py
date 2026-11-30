@@ -38,13 +38,13 @@ class FakeBot:
 
 
 class SenderDeliveryTests(unittest.TestCase):
-    def test_photo_file_id_accepts_file_id_and_chat_photo_metadata(self):
+    def test_photo_file_id_accepts_only_photo_message_file_ids(self):
         class ChatPhoto:
             small_file_id = "small-id"
             big_file_id = "big-id"
 
         self.assertEqual(_photo_file_id("photo-id"), "photo-id")
-        self.assertEqual(_photo_file_id(ChatPhoto()), "small-id")
+        self.assertIsNone(_photo_file_id(ChatPhoto()))
         self.assertIsNone(_photo_file_id(object()))
 
     def test_confirmed_send_reports_actual_delivery_result(self):
