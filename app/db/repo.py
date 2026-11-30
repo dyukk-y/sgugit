@@ -504,7 +504,7 @@ class Repo:
 
     async def upcoming_session_events(self, gid: int, from_day: str, limit: int = 100) -> list[dict]:
         return await self.db.fetchall(
-            "SELECT id, day, start_t, end_t, subject, teacher, room, kind, subgroup "
+            "SELECT id, day, start_t, end_t, subject, teacher, room, kind, subgroup, source "
             "FROM session_events WHERE group_id = ? AND day >= ? ORDER BY day, COALESCE(start_t, ''), subject LIMIT ?",
             gid, from_day, limit)
 
