@@ -63,7 +63,24 @@ async def card(ctx: Ctx, tid: int, mode: str = "m", page: int = 0) -> Out:
     mine = await ctx.repo.my_rating(ctx.uid, tid)
     criteria = await ctx.repo.teacher_rating_criteria(t["norm"])
     summaries = {r["criterion"]: r for r in await ctx.repo.teacher_rating_score_summary(tid)}
-    lines = [f"<b>{fm.esc(t['name'])}</b>"]
+    staff = await ctx.repo.db.fetchone(
+        "SELECT url, unit FROM staff WHERE lower(replace(name, 'ё', 'е')) = lower(replace(?, 'ё', 'е')) "
+        "ORDER BY updated_at DESC LIMIT 1", t["name"])
+    profile_url = (staff or {}).get("url") or ""
+    if profile_url.startswith("https://sgugit.ru/"):
+        name_html = f'<a href="{fm.esc(profile_url)}">{fm.esc(t["name"])}</a>'
+    else:
+        name_html = fm.esc(t["name"])
+    lines = [f"<b>{name_html}</b>"]
+    unit_name = (staff or {}).get("unit") or ""
+    if unit_name:
+        unit = await ctx.repo.get_unit(unit_name)
+        unit_url = (unit or {}).get("url") or ""
+        if unit_url.startswith("https://sgugit.ru/"):
+            unit_html = f'<a href="{fm.esc(unit_url)}">{fm.esc(unit_name)}</a>'
+        else:
+            unit_html = fm.esc(unit_name)
+        lines.append("🏛 Кафедра: " + unit_html)
     if subs:
         lines.append("Предметы: " + fm.esc(", ".join(subs)))
     lines.append(_stars_text(t["avg"], t["cnt"], min_votes))
