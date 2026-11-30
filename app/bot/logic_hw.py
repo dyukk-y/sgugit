@@ -159,7 +159,7 @@ async def view_screen(ctx: Ctx, hid: int, back: str = "h:l:0:active") -> Out:
     kb.append(nav(back))
     out = Out(screen=Screen("\n".join(lines), kb))
     if hw.get("media_file_id"):
-        out.media = (hw["media_file_id"], hw.get("media_type") or "document", hw.get("media_name"))
+        out.media = (hw["media_file_id"], hw.get("media_type") or "document", hw.get("media_name"), hid)
         out.new_message = True
     return out
 
