@@ -1162,6 +1162,7 @@ class Repo:
                 by_name[key] = []
                 changed += 1
         self._known = None
+        self._fio_ctx = None
         return changed
 
     async def find_staff(self, surname: str, initials: str = "") -> list[dict]:
