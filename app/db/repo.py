@@ -1106,7 +1106,7 @@ class Repo:
 
     # ================= справочник преподавателей вуза =================
     async def replace_directory(self, staff: list[dict], units: list[dict]) -> None:
-        """Полностью заменяет справочник (staff: name, unit, url; units: name, room, url)."""
+        """Полностью заменяет справочник (staff: name, unit, url, position; units: name, room, url)."""
         now = now_ts()
         async with self.db.tx() as t:
             await t.execute("DELETE FROM staff")
@@ -1123,9 +1123,9 @@ class Repo:
             for s_ in staff:
                 surname, initials = name_parts(s_["name"])
                 if surname:
-                    rows.append((" ".join(s_["name"].split()), surname, initials, s_.get("unit", ""), s_.get("url", ""), now))
+                    rows.append((" ".join(s_["name"].split()), surname, initials, s_.get("unit", ""), s_.get("url", ""), s_.get("position", ""), now))
             if rows:
-                await t.executemany("INSERT INTO staff (name, surname, initials, unit, url, updated_at) VALUES (?, ?, ?, ?, ?, ?)", rows)
+                await t.executemany("INSERT INTO staff (name, surname, initials, unit, url, position, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
         self._known = None
 
     async def find_staff(self, surname: str, initials: str = "") -> list[dict]:
