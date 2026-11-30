@@ -304,13 +304,11 @@ async def profile_screen(ctx: Ctx) -> Screen:
     return Screen("\n".join(line for line in lines if line), kb)
 
 
-async def session_screen(ctx: Ctx) -> Screen:
-    """Персональное расписание зачётов, экзаменов и консультаций своей группы."""
+async def _session_rows(ctx: Ctx) -> tuple[dict | None, list[dict]]:
+    """Загружает актуальные события сессии из расписания и админского импорта."""
     gid = ctx.user.get("group_id")
     if not gid:
-        return Screen("<b>🎓 Моя сессия</b>\nСначала выберите учебную группу в профиле.",
-                      [[Btn("👤 Открыть профиль", "me:prof")], nav("m:home")])
-
+        return None, []
     group = await ctx.group()
     subgroup = ctx.user.get("subgroup")
     kinds = ("экзамен", "зачет", "дифференц", "консультац", "аттестация")
@@ -323,45 +321,127 @@ async def session_screen(ctx: Ctx) -> Screen:
                 if row.get("subgroup") is None or subgroup is None or row.get("subgroup") == subgroup]
     rows.extend(imported)
     rows.sort(key=lambda row: (row["day"], row.get("start_t") or row.get("start") or "", row.get("subject") or ""))
+    return group, rows
 
-    enabled = bool(ctx.user.get("session_notify", 0))
+
+def _session_event_lines(event: dict) -> list[str]:
+    kind = fm.esc(event.get("kind") or "Аттестация")
+    subject = fm.esc(event.get("subject") or "Предмет не указан")
+    lines = [f"• <b>{kind}</b> · <b>{subject}</b>"]
+    start = event.get("start_t") or event.get("start") or ""
+    end = event.get("end_t") or event.get("end") or ""
+    if start and end:
+        lines.append(f"  🕒 {fm.esc(start)}–{fm.esc(end)}")
+    elif start or end:
+        lines.append(f"  🕒 {fm.esc(start or end)}")
+    if event.get("teacher"):
+        lines.append(f"  👨‍🏫 {fm.esc(event['teacher'])}")
+    if event.get("room"):
+        lines.append(f"  📍 {fm.esc(event['room'])}")
+    if event.get("subgroup"):
+        lines.append(f"  👥 Подгруппа {fm.esc(str(event['subgroup']))}")
+    return lines
+
+
+def _session_date_label(day: date) -> str:
+    month = tu.MONTHS_GEN[day.month - 1][:3]
+    return f"{day.day:02d} {month} · {tu.DAYS_SHORT[day.weekday()].lower()}"
+
+
+def _session_header(group: dict | None, subgroup: int | None, enabled: bool) -> list[str]:
     group_name = fm.esc(group["name"]) if group else "ваша группа"
-    lines = [
+    return [
         "<b>🎓 Моя сессия</b>",
         f"👥 <b>{group_name}</b>" + (f" · подгруппа {subgroup}" if subgroup else ""),
-        "Экзамены, зачёты и консультации из расписания вашей группы.",
-        f"🔔 Напоминания о сессии: <b>{'включены' if enabled else 'выключены'}</b>",
-        "",
+        f"🔔 Напоминания: <b>{'включены' if enabled else 'выключены'}</b>",
     ]
-    if rows:
-        lines.append(f"Найдено событий: <b>{len(rows)}</b>")
-        for lesson in rows:
-            day = tu.parse_iso(lesson["day"])
-            lines.append(f"📅 <b>{tu.DAYS_FULL[day.weekday()]}, {tu.fmt_date(day)}</b>")
-            if not (lesson.get("start_t") and lesson.get("end_t")) and not (lesson.get("start") and lesson.get("end")):
-                lines.append(f"• <b>{fm.esc(lesson.get('kind') or 'Аттестация')}</b> · {fm.esc(lesson['subject'])}")
-                event_time = lesson.get("start_t") or lesson.get("start") or lesson.get("end_t") or lesson.get("end")
-                if event_time:
-                    lines.append(f"  Время: {fm.esc(event_time)}")
-                if lesson.get("teacher"):
-                    lines.append(f"  Преподаватель: {fm.esc(lesson['teacher'])}")
-                if lesson.get("room"):
-                    lines.append(f"  Аудитория: {fm.esc(lesson['room'])}")
-            else:
-                lines.extend(fm._lesson_compact_lines(lesson))
-    else:
-        lines.extend([
-            "Пока нет опубликованных дат зачётов и экзаменов.",
-            "Как только они появятся в расписании группы, бот покажет их здесь.",
-        ])
 
-    notify_label = "🔔 Выключить напоминания" if enabled else "🔔 Включить напоминания"
-    kb: Kb = [
+
+async def session_screen(ctx: Ctx) -> Screen:
+    """Главное меню сессии: сначала только даты, подробности открываются отдельно."""
+    if not ctx.user.get("group_id"):
+        return Screen("<b>🎓 Моя сессия</b>\\nСначала выберите учебную группу в профиле.",
+                      [[Btn("👤 Открыть профиль", "me:prof")], nav("m:home")])
+
+    group, rows = await _session_rows(ctx)
+    enabled = bool(ctx.user.get("session_notify", 0))
+    lines = _session_header(group, ctx.user.get("subgroup"), enabled)
+    lines.extend(["", "Выберите дату, чтобы посмотреть зачёты, экзамены и консультации."])
+    kb: Kb = []
+    if rows:
+        by_day: dict[str, int] = {}
+        for row in rows:
+            by_day[row["day"]] = by_day.get(row["day"], 0) + 1
+        lines.insert(2, f"📚 Дней с событиями: <b>{len(by_day)}</b> · всего событий: <b>{len(rows)}</b>")
+        buttons = [
+            Btn(f"📅 {_session_date_label(tu.parse_iso(day))} · {count}", f"me:session:day:{day}")
+            for day, count in sorted(by_day.items())
+        ]
+        kb.extend([buttons[i:i + 2] for i in range(0, len(buttons), 2)])
+        kb.append([Btn("📋 Весь список", "me:session:all")])
+    else:
+        lines.extend(["", "Пока нет опубликованных дат зачётов и экзаменов.",
+                      "Когда расписание появится, даты отобразятся здесь."])
+    notify_label = "🔕 Выключить напоминания" if enabled else "🔔 Включить напоминания"
+    kb.extend([
         [Btn(notify_label, "me:session:notify")],
-        [Btn("🔄 Обновить", "me:session")],
+        [Btn("🔄 Обновить", "me:session:refresh")],
+        [Btn("👤 Профиль", "me:prof"), Btn("🏠 Меню", "m:home")],
+    ])
+    return Screen("\\n".join(lines), kb)
+
+
+async def session_day_screen(ctx: Ctx, day_text: str) -> Screen:
+    """Подробности экзаменов и зачётов за выбранную дату."""
+    try:
+        selected = date.fromisoformat(day_text)
+    except (TypeError, ValueError):
+        return await session_screen(ctx)
+    group, rows = await _session_rows(ctx)
+    day_rows = [row for row in rows if row.get("day") == selected.isoformat()]
+    enabled = bool(ctx.user.get("session_notify", 0))
+    lines = _session_header(group, ctx.user.get("subgroup"), enabled)
+    lines.extend(["", f"📅 <b>{tu.DAYS_FULL[selected.weekday()]}, {tu.fmt_date(selected)}</b>"])
+    if day_rows:
+        lines.append(f"Событий: <b>{len(day_rows)}</b>")
+        for event in day_rows:
+            lines.append("")
+            lines.extend(_session_event_lines(event))
+    else:
+        lines.extend(["", "На эту дату событий не найдено. Возможно, расписание обновилось."])
+    kb: Kb = [
+        [Btn("◀ К датам сессии", "me:session"), Btn("📋 Весь список", "me:session:all")],
+        [Btn("🔄 Обновить", f"me:session:refresh:day:{selected.isoformat()}")],
         [Btn("👤 Профиль", "me:prof"), Btn("🏠 Меню", "m:home")],
     ]
-    return Screen("\n".join(lines), kb, rich=True)
+    return Screen("\\n".join(lines), kb)
+
+
+async def session_all_screen(ctx: Ctx) -> Screen:
+    """Полный список сессии, сгруппированный по дням."""
+    if not ctx.user.get("group_id"):
+        return await session_screen(ctx)
+    group, rows = await _session_rows(ctx)
+    enabled = bool(ctx.user.get("session_notify", 0))
+    lines = _session_header(group, ctx.user.get("subgroup"), enabled)
+    if rows:
+        lines.extend(["", f"📚 <b>Весь список · {len(rows)} событий</b>"])
+        previous_day = None
+        for event in rows:
+            current_day = event["day"]
+            if current_day != previous_day:
+                day = tu.parse_iso(current_day)
+                lines.extend(["", f"📅 <b>{tu.DAYS_FULL[day.weekday()]}, {tu.fmt_date(day)}</b>"])
+                previous_day = current_day
+            lines.extend(_session_event_lines(event))
+    else:
+        lines.extend(["", "Пока нет опубликованных дат зачётов и экзаменов."])
+    kb: Kb = [
+        [Btn("◀ К датам сессии", "me:session")],
+        [Btn("🔄 Обновить", "me:session:refresh:all")],
+        [Btn("👤 Профиль", "me:prof"), Btn("🏠 Меню", "m:home")],
+    ]
+    return Screen("\\n".join(lines), kb)
 
 
 def _tick(on: bool) -> str:
