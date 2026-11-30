@@ -167,10 +167,16 @@ def start_all(app: tg.App, sync: SyncService, directory: DirectorySync, notifier
         # Старый dir_positions_last_ok не доказывает, что эти поля уже загружены.
         last_links_ok = int(repo.setting("dir_official_links_last_ok") or 0)
         last_try = int(repo.setting("dir_positions_last_try") or 0)
+        last_links_try = int(repo.setting("dir_official_links_last_try") or 0)
         positions_due = now - last_ok >= 7 * 86400
         links_due = now - last_links_ok >= 7 * 86400
-        if (positions_due or links_due) and now - last_try >= 86400:
-            await repo.set_setting("dir_positions_last_try", str(now))
+        positions_retry_due = positions_due and now - last_try >= 86400
+        links_retry_due = links_due and now - last_links_try >= 86400
+        if positions_retry_due or links_retry_due:
+            if positions_due:
+                await repo.set_setting("dir_positions_last_try", str(now))
+            if links_due:
+                await repo.set_setting("dir_official_links_last_try", str(now))
             ok, msg = await directory.run_once()
             if ok:
                 await repo.set_setting("dir_official_links_last_ok", str(now))
