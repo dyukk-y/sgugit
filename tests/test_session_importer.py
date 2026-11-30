@@ -22,6 +22,13 @@ class SessionImportParser(unittest.TestCase):
         self.assertEqual(events[1]["group"], "ИС-12")
         self.assertEqual(len(digest), 64)
 
+    def test_single_exam_time_is_kept_without_inventing_end(self):
+        raw = "Группа;Дата;Предмет;Время\\nИС-11;15.12.2026;Математика;09:30".encode()
+        events, errors, _ = session_importer.parse_file("session.csv", raw)
+        self.assertEqual(errors, [])
+        self.assertEqual(events[0]["start"], "09:30")
+        self.assertIsNone(events[0]["end"])
+
     def test_yearless_date_is_not_guessed(self):
         raw = "Группа;Дата;Предмет\nИС-11;15.12;Математика".encode()
         events, errors, _ = session_importer.parse_file("session.csv", raw)
