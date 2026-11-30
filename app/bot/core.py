@@ -46,7 +46,7 @@ class Out:
     notify_media: list[tuple] = field(default_factory=list)  # uid, file_id, kind, caption
     notify_timed: list[tuple[int, Screen, int]] = field(default_factory=list)  # chat_id, screen, delete_after_seconds
     file: tuple[str, bytes, str | None] | None = None
-    media: tuple[str, str, str | None] | None = None  # file_id, kind(photo/document), caption
+    media: tuple[str, str, str | None, int | None] | None = None  # file_id, kind(photo/document/chat_photo), caption, homework_id
     new_message: bool = False   # отправить отдельным сообщением, а не править экран
     broadcast_group: int | None = None  # служебное: массовая отправка
 
