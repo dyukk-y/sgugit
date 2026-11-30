@@ -141,6 +141,8 @@ def _parse_rows(rows: list[list[str]]) -> tuple[list[dict], list[str]]:
         return [], ["Не удалось уверенно определить колонки. Нужны заголовки «Группа», «Дата», «Предмет/Дисциплина»."]
     result, errors = [], []
     for n, row in enumerate(rows[header_idx + 1:], header_idx + 2):
+        if _header(row):
+            continue
         def get(field: str) -> str:
             idx = mapping.get(field)
             return row[idx].strip() if idx is not None and idx < len(row) else ""
