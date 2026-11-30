@@ -5,7 +5,7 @@ LIST1 = """<html><body><nav><a href="/about">Об Университете</a><a
 <ul><li><a href="/teachers/krylov-aa/">Крылов Андрей Андреевич</a></li><li><a href="/teachers/ivanov/">Иванов Иван Иванович</a></li></ul>
 <div class="pager"><a href="/teachers/?PAGEN_1=2">2</a><a href="/teachers/?PAGEN_1=2">»</a></div></body></html>"""
 LIST2 = """<html><body><a href="/teachers/petrova/">Петрова Мария Сергеевна</a><a href="/teachers/?PAGEN_1=1">1</a></body></html>"""
-CARD_A = """<html><body><h1>Крылов Андрей Андреевич</h1><div class="row"><span>Структурное подразделение:</span>
+CARD_A = """<html><body><h1>Крылов Андрей Андреевич</h1><div class="row"><span>Должность:</span><b>Доцент</b></div><div class="row"><span>Структурное подразделение:</span>
 <a href="/struct/geodesy/">Кафедра геодезии</a></div></body></html>"""
 CARD_B = """<html><body><dl><dt>Структурное подразделение</dt><dd>Кафедра высшей математики</dd></dl></body></html>"""
 CARD_C = """<html><body><p>Структурное подразделение: Институт геодезии и менеджмента</p></body></html>"""
@@ -24,6 +24,8 @@ class T(unittest.TestCase):
         self.assertEqual(links[0][1], "https://sgugit.ru/teachers/krylov-aa/")
         self.assertEqual(d.parse_pagination(LIST1, "https://sgugit.ru/teachers/"), ["https://sgugit.ru/teachers/?PAGEN_1=2"])
         self.assertEqual(d.parse_teacher_page(CARD_A, "https://sgugit.ru/teachers/krylov-aa/"), ("Кафедра геодезии", "https://sgugit.ru/struct/geodesy/"))
+        self.assertEqual(d.parse_teacher_position(CARD_A), "Доцент")
+        self.assertEqual(d.parse_teacher_position(CARD_B), "")
         self.assertEqual(d.parse_teacher_page(CARD_B, "https://x/")[0], "Кафедра высшей математики")
         self.assertEqual(d.parse_teacher_page(CARD_C, "https://x/")[0], "Институт геодезии и менеджмента")
         self.assertEqual(d.parse_teacher_page("<html><body>пусто</body></html>", "https://x/"), ("", ""))
@@ -41,7 +43,9 @@ class T(unittest.TestCase):
             if url not in pages: raise ConnectionError("404 " + url)
             return pages[url]
         staff, units = asyncio.run(d.crawl_directory("https://sgugit.ru/teachers/", fetch))
-        self.assertEqual(len(staff), 3); self.assertEqual({u["name"] for u in units}, {"Кафедра геодезии", "Кафедра высшей математики", "Институт геодезии и менеджмента"})
+        self.assertEqual(len(staff), 3)
+        self.assertEqual(next(s for s in staff if s["name"] == "Крылов Андрей Андреевич")["position"], "Доцент")
+        self.assertEqual({u["name"] for u in units}, {"Кафедра геодезии", "Кафедра высшей математики", "Институт геодезии и менеджмента"})
         self.assertIn("215", [u for u in units if u["name"] == "Кафедра геодезии"][0]["room"])
         with self.assertRaises(d.DirectoryError): asyncio.run(d.crawl_directory("https://sgugit.ru/teachers/", lambda u: asyncio.sleep(0, "<html></html>")))
         async def bad(url): raise ConnectionError("нет сети")
