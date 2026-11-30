@@ -331,15 +331,45 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
 
 
 def _photo_file_id(value) -> str | None:
-    """Return a Telegram photo file_id, never a ChatPhoto object."""
-    if isinstance(value, str):
-        return value or None
-    # ChatPhoto is metadata; sendPhoto requires one of its file identifiers.
-    for attr in ("small_file_id", "big_file_id"):
-        candidate = getattr(value, attr, None)
-        if isinstance(candidate, str) and candidate:
-            return candidate
-    return None
+    """Accept only a file_id originating from a photo message (PhotoSize).
+
+    ChatPhoto.small_file_id/big_file_id identify chat-avatar files. Telegram
+    does not accept those identifiers as sendPhoto input; they must be
+    downloaded and uploaded as a new file instead.
+    """
+    return value if isinstance(value, str) and value else None
+
+
+async def _send_chat_photo(bot: Bot, chat_id: int, file_id: str, caption: str | None = None) -> None:
+    """Download a ChatPhoto avatar and re-upload its bytes as a regular photo."""
+    buffer = io.BytesIO()
+    await bot.download(file_id, destination=buffer)
+    payload = buffer.getvalue()
+    if not payload:
+        raise ValueError("Telegram вернул пустой файл аватарки группы")
+    await bot.send_photo(
+        chat_id, BufferedInputFile(payload, filename="group-avatar.jpg"),
+        caption=(caption or None), parse_mode="HTML",
+    )
+
+
+async def _homework_media_problem(app: App, chat_id: int, homework_id: int | None) -> None:
+    """Explain a broken legacy attachment and expose the existing replace flow."""
+    markup = None
+    if homework_id is not None:
+        markup = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="🔄 Заменить вложение",
+                                 callback_data=f"h:editfield:{homework_id}:media")
+        ]])
+    try:
+        await app.bot.send_message(
+            chat_id,
+            "⚠️ Не удалось отправить вложение этого задания: Telegram сохранил его "
+            "в неподходящем формате. Автор или администратор может заменить вложение.",
+            reply_markup=markup,
+        )
+    except TelegramAPIError:
+        log.warning("Не удалось показать сообщение о повреждённом вложении в чате %s", chat_id)
 
 
 async def deliver_side_effects(app: App, chat_id: int, out: Out) -> None:
@@ -371,17 +401,30 @@ async def deliver_side_effects(app: App, chat_id: int, out: Out) -> None:
             log.info("Не удалось доставить медиа-рассылку пользователю %s", uid)
         await asyncio.sleep(0.05)  # ограничиваем скорость массовой отправки медиа
     if out.media:
-        file_id, kind, caption = out.media
+        file_id, kind, caption, *media_extra = out.media
+        homework_id = media_extra[0] if media_extra else None
         try:
-            if kind == "photo":
+            if kind == "chat_photo":
+                # ChatPhoto file_id is downloadable, but cannot be passed directly
+                # to sendPhoto. Re-upload its bytes as a regular photo.
+                await _send_chat_photo(app.bot, chat_id, file_id, caption)
+            elif kind == "photo":
                 photo_id = _photo_file_id(file_id)
                 if not photo_id:
-                    log.warning("Пропущено фото-вложение: вместо file_id получен неподдерживаемый объект %s", type(file_id).__name__)
+                    log.warning("Пропущено фото-вложение: ожидался PhotoSize.file_id, получен %s",
+                                type(file_id).__name__)
+                    await _homework_media_problem(app, chat_id, homework_id)
                     return
                 await app.bot.send_photo(chat_id, photo_id, caption=(caption or None), parse_mode="HTML")
             else:
                 await app.bot.send_document(chat_id, file_id, caption=(caption or None), parse_mode="HTML")
-        except TelegramAPIError:
+        except TelegramBadRequest as exc:
+            if kind == "photo" and _is(exc, "can't use file of type chatphoto as photo"):
+                log.warning("У задания %s сохранён ChatPhoto вместо фото сообщения", homework_id)
+                await _homework_media_problem(app, chat_id, homework_id)
+            else:
+                log.exception("Не удалось отправить вложение задания")
+        except (TelegramAPIError, ValueError):
             log.exception("Не удалось отправить вложение задания")
     if out.file:
         name, blob, caption = out.file
