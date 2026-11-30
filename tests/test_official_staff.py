@@ -3,7 +3,7 @@ import unittest
 from app.providers.directory import DirectoryError, parse_official_staff_table
 
 
-class OfficialStaffTableTests(unittest.TestCase):
+class OfficialStaffTableTests(unittest.IsolatedAsyncioTestCase):
     def test_reads_position_column_not_academic_degree_or_title(self):
         html = """
         <html><body><table>
