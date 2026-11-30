@@ -163,12 +163,19 @@ def start_all(app: tg.App, sync: SyncService, directory: DirectorySync, notifier
         # Проверяем сайт не чаще раза в 7 дней; после ошибки повторяем не чаще раза в сутки.
         now = tu.now_ts()
         last_ok = int(repo.setting("dir_positions_last_ok") or 0)
+        # Ссылки на персональные карточки и кафедры появились позже должностей.
+        # Старый dir_positions_last_ok не доказывает, что эти поля уже загружены.
+        last_links_ok = int(repo.setting("dir_official_links_last_ok") or 0)
         last_try = int(repo.setting("dir_positions_last_try") or 0)
-        if now - last_ok >= 7 * 86400 and now - last_try >= 86400:
+        positions_due = now - last_ok >= 7 * 86400
+        links_due = now - last_links_ok >= 7 * 86400
+        if (positions_due or links_due) and now - last_try >= 86400:
             await repo.set_setting("dir_positions_last_try", str(now))
             ok, msg = await directory.run_once()
-            if not ok:
-                log.warning("Официальные должности не обновлены: %s", msg)
+            if ok:
+                await repo.set_setting("dir_official_links_last_ok", str(now))
+            else:
+                log.warning("Официальный справочник преподавателей не обновлён: %s", msg)
 
     async def notify_job() -> None:
         await notifier.tick()
