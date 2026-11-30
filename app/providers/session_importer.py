@@ -152,7 +152,7 @@ def _parse_rows(rows: list[list[str]]) -> tuple[list[dict], list[str]]:
             continue
         start = importer.parse_time(get("start")) if get("start") else None
         end = importer.parse_time(get("end")) if get("end") else None
-        if (start and not end) or (end and not start) or (start and end and end <= start):
+        if start and end and end <= start:
             errors.append(f"Строка {n}: время распознано неоднозначно; проверьте строку.")
             continue
         sub_raw = get("subgroup")
