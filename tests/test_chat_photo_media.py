@@ -7,20 +7,12 @@ from types import SimpleNamespace as NS
 
 from app.config import Settings
 
-try:
-    import aiogram  # noqa
-    REAL = not hasattr(aiogram, "_Magic")
-except ImportError:
-    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "stubs"))
-    REAL = False
-
-if not REAL:
-    from aiogram.exceptions import TelegramBadRequest
-    from app.bot import logic_admin, tg
-    from app.bot.core import Ctx
-    from app.db.core import Database
-    from app.db.repo import Repo
-    from app.db.schema import migrate
+from aiogram.exceptions import TelegramBadRequest
+from app.bot import logic_admin, tg
+from app.bot.core import Ctx
+from app.db.core import Database
+from app.db.repo import Repo
+from app.db.schema import migrate
 
 
 CFG = Settings("x", 1, "sqlite:///:memory:", "Asia/Novosibirsk",
@@ -43,7 +35,6 @@ class AvatarBot:
         self.messages.append((chat_id, text, reply_markup))
 
 
-@unittest.skipIf(REAL, "тест рассчитан на заглушку aiogram")
 class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
     async def test_chat_photo_is_downloaded_and_reuploaded(self):
         bot = AvatarBot()
@@ -65,7 +56,7 @@ class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
         bot = AvatarBot()
 
         async def reject_photo(chat_id, photo, caption=None, parse_mode=None):
-            raise TelegramBadRequest("Bad Request: can't use file of type ChatPhoto as Photo")
+            raise TelegramBadRequest(None, "Bad Request: can't use file of type ChatPhoto as Photo")
 
         bot.send_photo = reject_photo
         app = NS(bot=bot, sender=None, repo=None)
