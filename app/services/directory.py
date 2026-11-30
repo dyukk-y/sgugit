@@ -23,7 +23,7 @@ class DirectorySync:
         except Exception as e:  # noqa: BLE001 - справочник не критичен, бот работает на сохранённых данных
             msg = f"{type(e).__name__}: {e}"
             log.warning("Справочник не обновлён: %s", msg)
-            await self.repo.set_setting("dir_error", msg[:300])
+            await self.repo.set_setting("dir_positions_error" if self.positions_only else "dir_error", msg[:300])
             return False, msg
         if self.positions_only:
             if len(staff) < 20:
