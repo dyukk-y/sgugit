@@ -23,7 +23,7 @@ class SessionImportParser(unittest.TestCase):
         self.assertEqual(len(digest), 64)
 
     def test_single_exam_time_is_kept_without_inventing_end(self):
-        raw = "Группа;Дата;Предмет;Время\\nИС-11;15.12.2026;Математика;09:30".encode()
+        raw = "Группа;Дата;Предмет;Время\nИС-11;15.12.2026;Математика;09:30".encode()
         events, errors, _ = session_importer.parse_file("session.csv", raw)
         self.assertEqual(errors, [])
         self.assertEqual(events[0]["start"], "09:30")
