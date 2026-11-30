@@ -1176,22 +1176,35 @@ class Repo:
                     continue
                 key = " ".join(name.casefold().replace("ё", "е").split())
                 ids = by_name.get(key, [])
+                unit_name = " ".join((item.get("unit") or "").split())
+                profile_url = item.get("url") or ""
                 if ids:
                     for staff_id in ids:
-                        await t.execute("UPDATE staff SET position = ?, updated_at = ? WHERE id = ?",
-                                        (position, now, staff_id))
-                    changed += 1
-                    continue
-                surname, initials = name_parts(name)
-                if not surname:
-                    continue
-                await t.execute(
-                    "INSERT INTO staff (name, surname, initials, unit, url, position, updated_at) "
-                    "VALUES (?, ?, ?, '', '', ?, ?)",
-                    (name, surname, initials, position, now),
-                )
-                by_name[key] = []
+                        await t.execute(
+                            "UPDATE staff SET position = ?, "
+                            "unit = CASE WHEN ? <> '' THEN ? ELSE unit END, "
+                            "url = CASE WHEN ? <> '' THEN ? ELSE url END, updated_at = ? WHERE id = ?",
+                            (position, unit_name, unit_name, profile_url, profile_url, now, staff_id))
+                else:
+                    surname, initials = name_parts(name)
+                    if not surname:
+                        continue
+                    await t.execute(
+                        "INSERT INTO staff (name, surname, initials, unit, url, position, updated_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (name, surname, initials, unit_name, profile_url, position, now),
+                    )
+                    by_name[key] = []
                 changed += 1
+                if unit_name:
+                    unit_key = " ".join(unit_name.lower().replace("ё", "е").split())
+                    await t.execute(
+                        "INSERT INTO units (name, norm, room, url, updated_at) VALUES (?, ?, '', ?, ?) "
+                        "ON CONFLICT (norm) DO UPDATE SET "
+                        "url = CASE WHEN excluded.url <> '' THEN excluded.url ELSE units.url END, "
+                        "updated_at = excluded.updated_at",
+                        (unit_name, unit_key, item.get("unit_url") or "", now),
+                    )
         self._known = None
         self._fio_ctx = None
         return changed
