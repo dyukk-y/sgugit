@@ -284,7 +284,7 @@ async def _group_card(ctx: Ctx, chat_id: int) -> Out:
             info = await bot.get_chat(chat_id)
             title = info.title or title
             chat_type = {"group": "группа", "supergroup": "супергруппа"}.get(getattr(info.type, "value", info.type), "группа")
-            photo_id = info.photo.small_file_id if info.photo else None
+            photo_id = info.photo.big_file_id if info.photo else None
             members = await bot.get_chat_member_count(chat_id)
             if title != row.get("title"):
                 await repo.update_chat(chat_id, title=title)
@@ -355,7 +355,7 @@ async def _group_card(ctx: Ctx, chat_id: int) -> Out:
           [Btn("◀ К списку групп", "ad:groups")], nav("ad:menu")]
     out = Out(screen=Screen("\n".join(lines), kb))
     if photo_id:
-        out.media = (photo_id, "photo", f"🏘 {fm.esc(title)}")
+        out.media = (photo_id, "chat_photo", f"🏘 {fm.esc(title)}")
     return out
 
 
