@@ -24,7 +24,7 @@ from app.config import load_settings
 from app.db.core import Database
 from app.db.repo import Repo
 from app.db.schema import migrate
-from app.providers.directory import crawl_directory
+from app.providers.directory import crawl_official_staff
 from app.providers.site import fetch_all_groups
 from app.services.directory import DirectorySync
 from app.services.notifier import Notifier
@@ -105,7 +105,7 @@ async def main() -> None:
         return await fetch_all_groups(cfg.schedule_source_url, tu.today())
 
     sync = SyncService(repo, fetch_schedule, on_changes=notifier.notify_changes, on_alert=alert)
-    directory = DirectorySync(repo, lambda: crawl_directory(cfg.directory_url), on_alert=alert)
+    directory = DirectorySync(repo, lambda: crawl_official_staff(cfg.directory_url), on_alert=alert, positions_only=True)
     app.services.update({"sync": sync, "directory": directory, "spawn": app.spawn, "alert": alert, "bot": bot})
 
     dp = Dispatcher()
