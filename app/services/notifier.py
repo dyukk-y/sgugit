@@ -92,7 +92,7 @@ class Notifier:
                            or (lesson.get("start") and lesson.get("end")) else
                            f"• <b>{fm.esc(lesson.get('kind') or 'Аттестация')}</b> · {fm.esc(lesson['subject'])}"
                            + (f"\nВремя: {fm.esc(lesson.get('start_t') or lesson.get('start') or lesson.get('end_t') or lesson.get('end'))}"
-                              if (lesson.get("start_t") or lesson.get("start") or lesson.get("end_t") or lesson.get("end")) else ""))
+                              if (lesson.get("start_t") or lesson.get("start") or lesson.get("end_t") or lesson.get("end")) else "")))
                 screen = Screen(text, [[Btn("🎓 Моя сессия", "me:session")]], rich=True)
                 if await self._deliver(uid, screen):
                     await self.repo.db.execute(
