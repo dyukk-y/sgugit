@@ -73,7 +73,7 @@ class SenderDeliveryTests(unittest.TestCase):
             self.assertTrue(await _edit(app, 100, 200, screen))
             self.assertEqual(bot.calls[-1][1]["parse_mode"], "HTML")
 
-            bot.error = TelegramBadRequest("can't parse entities")
+            bot.error = TelegramBadRequest(None, "can't parse entities")
             self.assertFalse(await _edit(app, 100, 200, screen))
             self.assertEqual(len(bot.calls), 2)
             self.assertNotEqual(bot.calls[-1][1].get("parse_mode"), None)
