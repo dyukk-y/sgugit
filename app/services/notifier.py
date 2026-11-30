@@ -66,6 +66,8 @@ class Notifier:
             gid = int(user["group_id"])
             if gid not in cache:
                 cache[gid] = await self.repo.upcoming_kind(gid, today, kinds, 100)
+                imported = await self.repo.upcoming_session_events(gid, today, 100)
+                cache[gid].extend(imported)
             for lesson in cache[gid]:
                 if lesson.get("cancelled"):
                     continue
@@ -76,7 +78,8 @@ class Notifier:
                 if days_left not in (3, 1):
                     continue
                 uid = int(user["id"])
-                key = f"session:{uid}:{lesson['id']}:{days_left}"
+                event_prefix = "file" if lesson.get("source") else "schedule"
+                key = f"session:{event_prefix}:{uid}:{lesson['id']}:{days_left}"
                 if await self.repo.db.fetchone("SELECT 1 FROM notif_log WHERE k = ?", key):
                     continue
 
@@ -84,7 +87,9 @@ class Notifier:
                 text = (f"🎓 <b>До сессии {lead}</b>\n\n"
                         f"📅 <b>{tu.DAYS_FULL[tu.parse_iso(lesson['day']).weekday()]}, "
                         f"{tu.fmt_date(tu.parse_iso(lesson['day']))}</b>\n"
-                        + "\n".join(fm._lesson_compact_lines(lesson)))
+                        + ("\n".join(fm._lesson_compact_lines(lesson)) if lesson.get("start_t") is not None
+                           or lesson.get("start") is not None else
+                           f"• <b>{fm.esc(lesson.get('kind') or 'Аттестация')}</b> · {fm.esc(lesson['subject'])}"))
                 screen = Screen(text, [[Btn("🎓 Моя сессия", "me:session")]], rich=True)
                 if await self._deliver(uid, screen):
                     await self.repo.db.execute(
