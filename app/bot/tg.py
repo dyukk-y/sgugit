@@ -212,7 +212,7 @@ class Sender:
                     log.debug("Rich pinned notification недоступно, используем обычный текст: %s", e)
                     msg = await self.bot.send_message(chat_id, text, parse_mode="HTML")
             else:
-                msg = await self.bot.send_message(chat_id, text)
+                msg = await self.bot.send_message(chat_id, text, parse_mode="HTML")
         except TelegramBadRequest as e:
             if _is(e, "can't parse entities"):
                 log.exception("Не удалось разобрать HTML закрепляемого сообщения в чате %s", chat_id)
@@ -359,8 +359,6 @@ async def deliver_side_effects(app: App, chat_id: int, out: Out) -> None:
             if _is(e, "can't parse entities"):
                 log.exception("Не удалось разобрать HTML уведомления для пользователя %s", uid)
             raise
-            else:
-                raise
         await app.repo.db.execute(
             "INSERT INTO scheduled_deletions (chat_id, message_id, delete_at) VALUES (?, ?, ?)",
             uid, msg.message_id, tu.now_ts() + max(60, int(delay)))
