@@ -1,0 +1,179 @@
+"""Распознавание расписания сессии из таблиц, документов, PDF и сканов.
+
+Импорт намеренно консервативный: строки без группы, даты или дисциплины не публикуются.
+Время необязательно и никогда не подставляется автоматически.
+"""
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import re
+from datetime import date, datetime
+
+from app.providers import importer
+
+ALIASES = {
+    "group": ("группа", "группы", "group", "гр"),
+    "day": ("дата", "день", "число", "date"),
+    "subject": ("предмет", "дисциплина", "наименование дисциплины", "экзамен", "subject"),
+    "start": ("время", "начало", "время начала", "start"),
+    "end": ("конец", "окончание", "время окончания", "end"),
+    "teacher": ("преподаватель", "экзаменатор", "teacher"),
+    "room": ("аудитория", "ауд", "кабинет", "место проведения", "room"),
+    "kind": ("вид", "тип", "форма контроля", "аттестация", "kind"),
+    "subgroup": ("подгруппа", "subgroup"),
+}
+REQUIRED = ("group", "day", "subject")
+
+
+def _header(row: list[str]) -> dict[str, int] | None:
+    result: dict[str, int] = {}
+    for i, cell in enumerate(row):
+        key = re.sub(r"\s+", " ", str(cell).strip().lower().replace("ё", "е"))
+        for field, names in ALIASES.items():
+            if key in names and field not in result:
+                result[field] = i
+    return result if all(k in result for k in REQUIRED) else None
+
+
+def _rows_from_text(text: str) -> list[list[str]]:
+    lines = [re.sub(r"\s+", " ", x).strip(" |\t") for x in text.splitlines()]
+    lines = [x for x in lines if x]
+    if not lines:
+        return []
+    # OCR can preserve table separators, tabs, or repeated spaces.
+    out = []
+    for line in lines:
+        if "|" in line:
+            cells = [x.strip() for x in line.split("|")]
+        elif "\t" in line:
+            cells = [x.strip() for x in line.split("\t")]
+        else:
+            cells = [x.strip() for x in re.split(r"\s{2,}", line)]
+        if len(cells) >= 3:
+            out.append(cells)
+    return out
+
+
+def _read_xlsx(data: bytes) -> list[list[str]]:
+    from openpyxl import load_workbook
+    wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+    rows: list[list[str]] = []
+    for ws in wb.worksheets:
+        for row in ws.iter_rows(values_only=True):
+            cells = [importer._s(v) for v in row]
+            if any(cells):
+                rows.append(cells)
+    wb.close()
+    return rows
+
+
+def _read_docx(data: bytes) -> list[list[str]]:
+    from docx import Document
+    doc = Document(io.BytesIO(data))
+    rows = [[cell.text.strip() for cell in row.cells] for table in doc.tables for row in table.rows]
+    if not rows:
+        rows = _rows_from_text("\n".join(p.text for p in doc.paragraphs))
+    return rows
+
+
+def _ocr_image(data: bytes) -> str:
+    from PIL import Image, ImageOps, ImageEnhance
+    import pytesseract
+    image = Image.open(io.BytesIO(data)).convert("RGB")
+    image = ImageOps.grayscale(image)
+    image = ImageEnhance.Contrast(image).enhance(1.7)
+    return pytesseract.image_to_string(image, lang="rus+eng", config="--psm 6")
+
+
+def _read_pdf(data: bytes) -> list[list[str]]:
+    from pypdf import PdfReader
+    reader = PdfReader(io.BytesIO(data))
+    pages = [page.extract_text() or "" for page in reader.pages]
+    text = "\n".join(pages).strip()
+    if len(re.sub(r"\s", "", text)) < 30:
+        try:
+            from pdf2image import convert_from_bytes
+            from PIL import Image, ImageOps, ImageEnhance
+            import pytesseract
+        except ImportError as exc:
+            raise ValueError("PDF похож на скан. Для OCR нужны Tesseract и Poppler; попробуйте XLSX или DOCX.") from exc
+        chunks = []
+        for image in convert_from_bytes(data, dpi=220):
+            image = ImageEnhance.Contrast(ImageOps.grayscale(image)).enhance(1.7)
+            chunks.append(pytesseract.image_to_string(image, lang="rus+eng", config="--psm 6"))
+        text = "\n".join(chunks)
+    return _rows_from_text(text)
+
+
+def _parse_rows(rows: list[list[str]]) -> tuple[list[dict], list[str]]:
+    rows = [[str(c).strip() for c in row] for row in rows if any(str(c).strip() for c in row)]
+    if not rows:
+        return [], ["В документе не найдено таблиц или распознанного текста."]
+    mapping = None
+    header_idx = -1
+    for i, row in enumerate(rows[:30]):
+        mapping = _header(row)
+        if mapping:
+            header_idx = i
+            break
+    if mapping is None:
+        return [], ["Не удалось уверенно определить колонки. Нужны заголовки «Группа», «Дата», «Предмет/Дисциплина»."]
+    result, errors = [], []
+    for n, row in enumerate(rows[header_idx + 1:], header_idx + 2):
+        def get(field: str) -> str:
+            idx = mapping.get(field)
+            return row[idx].strip() if idx is not None and idx < len(row) else ""
+        group, day_raw, subject = get("group"), get("day"), get("subject")
+        day = importer.parse_day(day_raw)
+        if day is None:
+            # Excel serial date is normally converted by openpyxl; support short dates with current year.
+            m = re.fullmatch(r"(\d{1,2})[./](\d{1,2})", day_raw)
+            if m:
+                try:
+                    day = date.today().replace(day=int(m.group(1)), month=int(m.group(2))).isoformat()
+                except ValueError:
+                    day = None
+        if not group or day is None or not subject:
+            if any((group, day_raw, subject)):
+                errors.append(f"Строка {n}: не распознаны группа, дата или предмет.")
+            continue
+        start = importer.parse_time(get("start")) if get("start") else None
+        end = importer.parse_time(get("end")) if get("end") else None
+        if (start and not end) or (end and not start) or (start and end and end <= start):
+            errors.append(f"Строка {n}: время распознано неоднозначно; проверьте строку.")
+            continue
+        sub_raw = get("subgroup")
+        subgroup = int(sub_raw) if sub_raw in ("1", "2", "3") else None
+        if sub_raw and subgroup is None:
+            errors.append(f"Строка {n}: неизвестная подгруппа «{sub_raw}».")
+            continue
+        kind = get("kind") or "Экзамен/зачёт"
+        result.append({
+            "group": group, "day": day, "subject": subject,
+            "start": start, "end": end, "teacher": get("teacher"),
+            "room": get("room"), "kind": kind, "subgroup": subgroup,
+        })
+    if not result and not errors:
+        errors.append("Не найдено ни одной строки с группой, датой и дисциплиной.")
+    return result, errors[:20]
+
+
+def parse_file(filename: str, data: bytes) -> tuple[list[dict], list[str], str]:
+    name = filename.lower()
+    digest = hashlib.sha256(data).hexdigest()
+    if name.endswith(".xlsx"):
+        rows = _read_xlsx(data)
+    elif name.endswith((".csv", ".txt")):
+        rows = importer.read_csv(data)
+    elif name.endswith(".docx"):
+        rows = _read_docx(data)
+    elif name.endswith(".pdf"):
+        rows = _read_pdf(data)
+    elif name.endswith((".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp")):
+        rows = _rows_from_text(_ocr_image(data))
+    else:
+        raise ValueError("Форматы сессии: XLSX, CSV, DOCX, PDF, PNG, JPG, TIFF.")
+    events, errors = _parse_rows(rows)
+    return events, errors, digest
