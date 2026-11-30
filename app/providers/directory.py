@@ -305,3 +305,58 @@ def parse_directory_file(filename: str, data: bytes) -> tuple[list[dict], list[d
     else:
         raise ValueError("Поддерживаются файлы .xlsx и .csv")
     return parse_directory_rows(rows)
+
+
+# ---------------- официальный реестр педагогических работников ----------------
+OFFICIAL_STAFF_URL = "https://sgugit.ru/sveden/employees/pps/index.html"
+
+
+def parse_official_staff_table(html: str) -> list[dict]:
+    """Читает ФИО и должность из явно подписанных колонок официального реестра СГУГиТ."""
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(html, "lxml")
+    for table in soup.find_all("table"):
+        header_row = table.find("tr")
+        if header_row is None:
+            continue
+        headers = [_clean(cell.get_text(" ", strip=True), 300).casefold()
+                   for cell in header_row.find_all(["th", "td"], recursive=False)]
+        name_idx = next((i for i, h in enumerate(headers)
+                         if "фамилия" in h and "имя" in h and "отчеств" in h), None)
+        position_idx = next((i for i, h in enumerate(headers)
+                             if "занимаемая должность" in h), None)
+        if name_idx is None or position_idx is None:
+            continue
+
+        staff: dict[str, dict] = {}
+        for row in table.find_all("tr")[1:]:
+            cells = row.find_all(["th", "td"], recursive=False)
+            if max(name_idx, position_idx) >= len(cells):
+                continue
+            name = _clean(cells[name_idx].get_text(" ", strip=True), 100)
+            position = _clean(cells[position_idx].get_text(" ", strip=True), 160)
+            if not name or not FIO_RE.fullmatch(" ".join(name.split())) or not position:
+                continue
+            # Не допускаем случайного попадания учёной степени/звания: берём значение
+            # только из колонки, заголовок которой явно содержит «Занимаемая должность».
+            key = " ".join(name.casefold().replace("ё", "е").split())
+            staff[key] = {"name": name, "position": position}
+        if staff:
+            return list(staff.values())
+    raise DirectoryError("На официальной странице не найдена таблица с колонками ФИО и «Занимаемая должность».")
+
+
+async def crawl_official_staff(url: str = OFFICIAL_STAFF_URL) -> tuple[list[dict], list[dict]]:
+    """Один HTTP-запрос к официальному реестру; возвращает только ФИО и должности."""
+    import httpx
+
+    async with httpx.AsyncClient(follow_redirects=True, max_redirects=10, timeout=30,
+                                 headers={"User-Agent": "Mozilla/5.0 (compatible; SGUGiTScheduleBot/1.0)",
+                                          "Accept-Language": "ru"}) as client:
+        response = await client.get(url)
+        response.raise_for_status()
+        staff = parse_official_staff_table(response.text)
+    if len(staff) < 20:
+        raise DirectoryError(f"В официальном реестре найдено подозрительно мало записей ({len(staff)}); база не изменена.")
+    return staff, []
