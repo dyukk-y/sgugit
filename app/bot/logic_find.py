@@ -111,16 +111,16 @@ async def teacher_answer(ctx: Ctx, query: str, day: date | None = None) -> Scree
     blocks: list[str] = []
     for key, info in items[:4]:
         mine = _teacher_lessons(lessons, key)
+        staff_row = info["staff"]
+        if staff_row is None:
+            match = [s for s in staff if same_person((s["surname"], s["initials"]), key)]
+            staff_row = match[0] if match else None
         position = (staff_row.get("position") or "").strip() if staff_row else ""
         name_line = f"🧑‍🏫 <b>{fm.esc(info['name'])}</b>"
         if position:
             name_line += f" · {fm.esc(position)}"
         lines = [name_line]
         lines += _schedule_lines(ctx, mine, day)
-        staff_row = info["staff"]
-        if staff_row is None:
-            match = [s for s in staff if same_person((s["surname"], s["initials"]), key)]
-            staff_row = match[0] if match else None
         lines += await _directory_lines(ctx, staff_row)
         blocks.append("\n".join(lines))
     head = ""
