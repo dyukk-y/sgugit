@@ -15,7 +15,7 @@ TABLES = [
 ]
 # таблицы с автоинкрементным id (нужны для сброса последовательностей в PostgreSQL)
 SERIAL_TABLES = ["groups", "lessons", "teachers", "homework", "head_requests", "audit", "snapshots", "staff", "units",
-                 "pending_questions", "support_messages", "support_tickets", "scheduled_deletions", "pinned_messages", "group_schedule_changes", "teacher_reviews", "teacher_review_replies"]
+                 "pending_questions", "support_messages", "support_tickets", "scheduled_deletions", "pinned_messages", "group_schedule_changes", "teacher_reviews", "teacher_review_replies", "session_events"]
 
 _V1 = [
     "CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)",
