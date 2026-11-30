@@ -420,8 +420,14 @@ async def deliver_side_effects(app: App, chat_id: int, out: Out) -> None:
                 await app.bot.send_document(chat_id, file_id, caption=(caption or None), parse_mode="HTML")
         except TelegramBadRequest as exc:
             if kind == "photo" and _is(exc, "can't use file of type chatphoto as photo"):
-                log.warning("У задания %s сохранён ChatPhoto вместо фото сообщения", homework_id)
-                await _homework_media_problem(app, chat_id, homework_id)
+                # Попытка автоматического восстановления старых записей: ChatPhoto
+                # можно скачать через getFile и загрузить как обычное фото.
+                try:
+                    await _send_chat_photo(app.bot, chat_id, file_id, caption)
+                    log.warning("У задания %s автоматически восстановлено вложение ChatPhoto", homework_id)
+                except (TelegramAPIError, ValueError):
+                    log.exception("Не удалось восстановить ChatPhoto-вложение задания %s", homework_id)
+                    await _homework_media_problem(app, chat_id, homework_id)
             else:
                 log.exception("Не удалось отправить вложение задания")
         except (TelegramAPIError, ValueError):
