@@ -28,7 +28,9 @@ Kb = list[list[Btn]]
 class Screen:
     text: str
     kb: Kb | None = None
-    rich: bool = False
+    # Telegram Rich Messages — основной формат всех экранов. Для отдельных
+    # технических/совместимых сообщений можно явно передать rich=False.
+    rich: bool = True
     html_content: bool = False  # HTML source may be longer than the rendered Telegram text
 
 
