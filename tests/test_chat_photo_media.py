@@ -5,6 +5,8 @@ import sys
 import unittest
 from types import SimpleNamespace as NS
 
+from app.config import Settings
+
 try:
     import aiogram  # noqa
     REAL = not hasattr(aiogram, "_Magic")
@@ -16,7 +18,6 @@ if not REAL:
     from aiogram.exceptions import TelegramBadRequest
     from app.bot import logic_admin, tg
     from app.bot.core import Ctx
-    from app.config import Settings
     from app.db.core import Database
     from app.db.repo import Repo
     from app.db.schema import migrate
