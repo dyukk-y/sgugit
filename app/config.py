@@ -38,7 +38,7 @@ class Settings:
     sync_interval_min: int
     backup_dir: str
     log_level: str
-    directory_url: str = "https://sgugit.ru/teachers/"
+    directory_url: str = "https://sgugit.ru/sveden/employees/pps/index.html"
     webhook_url: str = ""
     webhook_path: str = "/telegram/webhook"
     webhook_secret: str = ""
@@ -63,7 +63,7 @@ def load_settings() -> Settings:
         sync_interval_min=max(180, _int("SYNC_INTERVAL_MIN", 360)),
         backup_dir=os.environ.get("BACKUP_DIR", "data/backups").strip(),
         log_level=os.environ.get("LOG_LEVEL", "INFO").strip().upper(),
-        directory_url=os.environ.get("DIRECTORY_URL", "https://sgugit.ru/teachers/").strip(),
+        directory_url=os.environ.get("DIRECTORY_URL", "https://sgugit.ru/sveden/employees/pps/index.html").strip(),
         webhook_url=os.environ.get("WEBHOOK_URL", "").strip().rstrip("/"),
         webhook_path="/" + os.environ.get("WEBHOOK_PATH", "telegram/webhook").strip("/"),
         webhook_secret=os.environ.get("WEBHOOK_SECRET", "").strip(),
