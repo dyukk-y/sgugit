@@ -127,14 +127,6 @@ def _parse_rows(rows: list[list[str]]) -> tuple[list[dict], list[str]]:
             return row[idx].strip() if idx is not None and idx < len(row) else ""
         group, day_raw, subject = get("group"), get("day"), get("subject")
         day = importer.parse_day(day_raw)
-        if day is None:
-            # Excel serial date is normally converted by openpyxl; support short dates with current year.
-            m = re.fullmatch(r"(\d{1,2})[./](\d{1,2})", day_raw)
-            if m:
-                try:
-                    day = date.today().replace(day=int(m.group(1)), month=int(m.group(2))).isoformat()
-                except ValueError:
-                    day = None
         if not group or day is None or not subject:
             if any((group, day_raw, subject)):
                 errors.append(f"Строка {n}: не распознаны группа, дата или предмет.")
