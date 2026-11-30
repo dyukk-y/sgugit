@@ -49,6 +49,19 @@ class RichScheduleTests(unittest.TestCase):
         self.assertIn("<s><b>02</b>", result)
         self.assertIn("Занятие отменено", result)
 
+    def test_generic_screens_keep_paragraph_spacing(self):
+        source = "<b>Профиль</b>\n\nИмя: Иванов\n\nГруппа: ИС-11"
+        result = schedule_rich_html(source)
+        self.assertIn("<p> </p>", result)
+        self.assertIn("Имя: Иванов", result)
+        self.assertIn("Группа: ИС-11", result)
+
+    def test_links_survive_rich_conversion(self):
+        source = '🧑‍🏫 <b><a href="https://sgugit.ru/teacher/">Иванов Иван</a></b>\n\n🏛 <a href="https://sgugit.ru/kafedry/">Кафедра</a>'
+        result = schedule_rich_html(source)
+        self.assertIn('href="https://sgugit.ru/teacher/"', result)
+        self.assertIn('href="https://sgugit.ru/kafedry/"', result)
+
     def test_empty_lines_are_not_emitted(self):
         self.assertEqual(schedule_rich_html("\n\n"), "")
 
