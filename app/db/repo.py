@@ -1128,6 +1128,43 @@ class Repo:
                 await t.executemany("INSERT INTO staff (name, surname, initials, unit, url, position, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
         self._known = None
 
+    async def update_staff_positions(self, staff: list[dict]) -> int:
+        """Сохраняет должности из официального реестра, не удаляя подразделения и другие данные."""
+        now = now_ts()
+        changed = 0
+        async with self.db.tx() as t:
+            existing = await t.fetchall("SELECT id, name FROM staff")
+            by_name: dict[str, list[int]] = {}
+            for row in existing:
+                key = " ".join((row["name"] or "").casefold().replace("ё", "е").split())
+                by_name.setdefault(key, []).append(int(row["id"]))
+            for item in staff:
+                name = " ".join((item.get("name") or "").split())
+                position = " ".join((item.get("position") or "").split())
+                if not name or not position:
+                    continue
+                key = " ".join(name.casefold().replace("ё", "е").split())
+                ids = by_name.get(key, [])
+                if ids:
+                    for staff_id in ids:
+                        await t.execute("UPDATE staff SET position = ?, updated_at = ? WHERE id = ?",
+                                        (position, now, staff_id))
+                    changed += 1
+                    continue
+                surname, initials = name_parts(name)
+                if not surname:
+                    continue
+                await t.execute(
+                    "INSERT INTO staff (name, surname, initials, unit, url, position, updated_at) "
+                    "VALUES (?, ?, ?, '', '', ?, ?)",
+                    (name, surname, initials, position, now),
+                )
+                by_name[key] = []
+                changed += 1
+        self._known = None
+        self._fio_ctx = None
+        return changed
+
     async def find_staff(self, surname: str, initials: str = "") -> list[dict]:
         rows = await self.db.fetchall("SELECT * FROM staff ORDER BY name")
         q = (surname.lower().replace("ё", "е"), initials)
