@@ -11,7 +11,7 @@ TABLES = [
     "meta", "settings", "groups", "users", "lessons", "teachers", "ratings", "homework",
     "hw_done", "head_requests", "chats", "audit", "notif_log", "stopwords", "aliases", "snapshots",
     "staff", "units", "pending_questions", "support_messages", "support_tickets", "scheduled_deletions",
-    "pinned_messages", "group_schedule_changes", "teacher_accounts", "teacher_rating_scores", "teacher_rating_comments", "teacher_reviews", "teacher_review_reactions", "teacher_review_replies",
+    "pinned_messages", "group_schedule_changes", "teacher_accounts", "teacher_rating_scores", "teacher_rating_comments", "teacher_reviews", "teacher_review_reactions", "teacher_review_replies", "session_events",
 ]
 # таблицы с автоинкрементным id (нужны для сброса последовательностей в PostgreSQL)
 SERIAL_TABLES = ["groups", "lessons", "teachers", "homework", "head_requests", "audit", "snapshots", "staff", "units",
@@ -172,7 +172,13 @@ _V18 = ["ALTER TABLE users ADD COLUMN hw_blocked INTEGER NOT NULL DEFAULT 0"]
 _V19 = ["ALTER TABLE group_schedule_changes ADD COLUMN room TEXT NOT NULL DEFAULT ''"]
 _V20 = ["ALTER TABLE staff ADD COLUMN position TEXT NOT NULL DEFAULT ''"]
 _V21 = ["ALTER TABLE users ADD COLUMN session_notify INTEGER NOT NULL DEFAULT 0"]
-MIGRATIONS: list[tuple[int, list[str]]] = [(1, _V1), (2, _V2), (3, _V3), (4, _V4), (5, _V5), (6, _V6), (7, _V7), (8, _V8), (9, _V9), (10, _V10), (11, _V11), (12, _V12), (13, _V13), (14, _V14), (15, _V15), (16, _V16), (17, _V17), (18, _V18), (19, _V19), (20, _V20), (21, _V21)]
+_V22 = ["""CREATE TABLE IF NOT EXISTS session_events (
+    id {PK}, group_id BIGINT NOT NULL, day TEXT NOT NULL, start_t TEXT, end_t TEXT,
+    subject TEXT NOT NULL, teacher TEXT NOT NULL DEFAULT '', room TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL DEFAULT 'Экзамен/зачёт', subgroup INTEGER, source TEXT NOT NULL DEFAULT 'admin_file',
+    source_hash TEXT NOT NULL DEFAULT '', imported_at BIGINT NOT NULL
+)""", "CREATE INDEX IF NOT EXISTS ix_session_events_group_day ON session_events (group_id, day)"]
+MIGRATIONS: list[tuple[int, list[str]]] = [(1, _V1), (2, _V2), (3, _V3), (4, _V4), (5, _V5), (6, _V6), (7, _V7), (8, _V8), (9, _V9), (10, _V10), (11, _V11), (12, _V12), (13, _V13), (14, _V14), (15, _V15), (16, _V16), (17, _V17), (18, _V18), (19, _V19), (20, _V20), (21, _V21), (22, _V22)]
 
 
 async def migrate(db: Database) -> int:
