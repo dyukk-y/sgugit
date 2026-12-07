@@ -202,5 +202,43 @@ class TeacherNotifications(unittest.TestCase):
         asyncio.run(go())
 
 
+class SessionReminderLeadTime(unittest.TestCase):
+    def test_selected_lead_time_is_respected_and_deduplicated(self):
+        async def go():
+            db = Database("sqlite:///:memory:")
+            await db.connect()
+            await migrate(db)
+            repo = Repo(db)
+            await repo.load_settings()
+            await repo.apply_lessons([
+                LessonRec("ИС-11", "2026-10-17", 1, "09:00", "10:30",
+                          "Математика", "Иванов И. И.", "310", "Экзамен", None)
+            ], manual=False)
+            group = (await repo.search_groups("ИС-11"))[0]["id"]
+            await repo.ensure_user(501)
+            await repo.update_user(501, group_id=group, n_enabled=1, session_notify=1,
+                                   session_notify_days=7)
+            sent = []
+
+            async def send(uid, screen):
+                sent.append((uid, screen))
+                return True
+
+            notifier = Notifier(repo, send)
+            now = datetime(2026, 10, 14, 10, 0, tzinfo=tu.tz())
+            await notifier._session_reminders(now)
+            self.assertEqual(sent, [])  # выбран срок за 7 дней, а не за 3
+
+            await repo.update_user(501, session_notify_days=3)
+            await notifier._session_reminders(now)
+            self.assertEqual(len(sent), 1)
+            self.assertIn("через 3 дня", sent[0][1].text)
+            await notifier._session_reminders(now)
+            self.assertEqual(len(sent), 1)
+            await db.close()
+
+        asyncio.run(go())
+
+
 if __name__ == "__main__":
     unittest.main()
