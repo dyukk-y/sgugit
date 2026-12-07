@@ -217,7 +217,7 @@ class SessionReminderLeadTime(unittest.TestCase):
             group = (await repo.search_groups("ИС-11"))[0]["id"]
             await repo.ensure_user(501)
             await repo.update_user(501, group_id=group, n_enabled=1, session_notify=1,
-                                   session_notify_days=7)
+                                   session_notify_days="7")
             sent = []
 
             async def send(uid, screen):
@@ -229,7 +229,7 @@ class SessionReminderLeadTime(unittest.TestCase):
             await notifier._session_reminders(now)
             self.assertEqual(sent, [])  # выбран срок за 7 дней, а не за 3
 
-            await repo.update_user(501, session_notify_days=3)
+            await repo.update_user(501, session_notify_days="3")
             await notifier._session_reminders(now)
             self.assertEqual(len(sent), 1)
             self.assertIn("через 3 дня", sent[0][1].text)
