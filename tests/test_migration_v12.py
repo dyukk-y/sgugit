@@ -37,13 +37,14 @@ class MigrationV14Tests(unittest.TestCase):
                 index = await db.scalar(
                     "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?",
                     "ix_gsc_group_day_status")
-                self.assertEqual(version, 22)
+                self.assertEqual(version, 23)
                 staff_columns = await db.fetchall("PRAGMA table_info(staff)")
                 self.assertIn("position", {row["name"] for row in staff_columns})
                 self.assertEqual(saved, "unchanged")
                 self.assertEqual(await db.scalar("SELECT fio FROM users WHERE id = ?", 101), "Иванов Иван")
                 self.assertEqual(await db.scalar("SELECT hw_blocked FROM users WHERE id = ?", 101), 0)
                 self.assertEqual(await db.scalar("SELECT session_notify FROM users WHERE id = ?", 101), 0)
+                self.assertEqual(await db.scalar("SELECT session_notify_days FROM users WHERE id = ?", 101), 3)
                 self.assertEqual(await db.scalar("SELECT subject FROM lessons WHERE id = ?", 201), "Математика")
                 self.assertEqual(await db.scalar("SELECT title FROM chats WHERE chat_id = ?", -100123), "ИС-21")
                 self.assertEqual(await db.scalar("SELECT name FROM groups WHERE id = ?", 7), "ИС-21")
