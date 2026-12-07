@@ -452,9 +452,9 @@ async def answer_intent(ctx: Ctx, intent: Intent, gid: int, subgroup: int | None
         day = tu.parse_iso(lesson["day"])
         kind_label = f" · {fm.esc(intent.lesson_kind)}" if intent.lesson_kind else ""
         return Screen(
-            f"<b>Последнее занятие по предмету «{fm.esc(intent.subject)}»{kind_label}</b>\\n"
-            f"📅 <b>{tu.DAYS_FULL[day.weekday()]}, {tu.fmt_date(day)}</b>\\n"
-            + "\\n".join(fm._lesson_compact_lines(lesson)),
+            f"<b>Последнее занятие по предмету «{fm.esc(intent.subject)}»{kind_label}</b>\n"
+            f"📅 <b>{tu.DAYS_FULL[day.weekday()]}, {tu.fmt_date(day)}</b>\n"
+            + "\n".join(fm._lesson_compact_lines(lesson)),
             _lesson_kb(day) if allow_kb else None, rich=True)
 
     if name == "when_subject":
