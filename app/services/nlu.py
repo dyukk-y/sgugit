@@ -299,6 +299,14 @@ def detect_intent(text: str, today: date, catalog: list[tuple[str, str]] | None 
         lesson_kind = "семинар"
     elif any(x.startswith(("лаборатор", "лаба")) for x in toks):
         lesson_kind = "лабораторная"
+    elif any(x.startswith("контрольн") for x in toks):
+        lesson_kind = "контрольная"
+    elif any(x.startswith("коллоквиум") for x in toks):
+        lesson_kind = "коллоквиум"
+    elif any(x.startswith("консультац") for x in toks):
+        lesson_kind = "консультация"
+    elif has_par:
+        lesson_kind = "пара"
 
     teacher_q = extract_teacher(text, known_surnames) if known_surnames else None
 
