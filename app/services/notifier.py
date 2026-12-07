@@ -50,9 +50,9 @@ class Notifier:
         await self._chat_evening(now)
 
     async def _session_reminders(self, now: datetime) -> None:
-        """Напоминает за 3 дня и за сутки; подписка включается студентом вручную."""
+        """Напоминает в выбранный пользователем срок; подписка включается вручную."""
         users = await self.repo.db.fetchall(
-            "SELECT id, group_id, subgroup FROM users "
+            "SELECT id, group_id, subgroup, session_notify_days FROM users "
             "WHERE session_notify = 1 AND n_enabled = 1 AND group_id IS NOT NULL "
             "AND banned = 0 AND bot_blocked = 0 AND role <> 'teacher'"
         )
@@ -75,7 +75,11 @@ class Notifier:
                         and lesson["subgroup"] != user["subgroup"]):
                     continue
                 days_left = (tu.parse_iso(lesson["day"]) - now.date()).days
-                if days_left not in (3, 1):
+                try:
+                    lead_days = int(user.get("session_notify_days", 3))
+                except (TypeError, ValueError):
+                    lead_days = 3
+                if lead_days not in (0, 1, 3, 7) or days_left != lead_days:
                     continue
                 uid = int(user["id"])
                 event_prefix = "file:" if lesson.get("source") else ""
@@ -83,7 +87,7 @@ class Notifier:
                 if await self.repo.db.fetchone("SELECT 1 FROM notif_log WHERE k = ?", key):
                     continue
 
-                lead = "через 3 дня" if days_left == 3 else "завтра"
+                lead = {0: "сегодня", 1: "завтра", 3: "через 3 дня", 7: "через 7 дней"}[days_left]
                 text = (f"🎓 <b>До сессии {lead}</b>\n\n"
                         f"📅 <b>{tu.DAYS_FULL[tu.parse_iso(lesson['day']).weekday()]}, "
                         f"{tu.fmt_date(tu.parse_iso(lesson['day']))}</b>\n"
