@@ -130,7 +130,7 @@ class SessionNavigation(unittest.TestCase):
             self.assertIn("me:session:lead:7", buttons)
 
             result = await on_cb_me(ctx, ["session", "lead", "7"])
-            self.assertEqual(result.toast, "Сроки напоминаний: за 1 день и за 3 дня и за 7 дней")
+            self.assertEqual(result.toast, "Сроки напоминаний: за 1 день, за 3 дня и за 7 дней")
             self.assertEqual((await repo.get_user(504))["session_notify_days"], "1,3,7")
             self.assertIn("за 7 дней", result.screen.text)
             await db.close()
