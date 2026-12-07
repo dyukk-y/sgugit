@@ -329,6 +329,8 @@ def detect_intent(text: str, today: date, catalog: list[tuple[str, str]] | None 
              "обновилось ли расписание", "есть ли переносы", "были ли отмены", "что поменялось с парами",
              "какие пары изменили", "что нового по расписанию"):
         return mk("changes")
+    if subject and any(x.startswith("последн") for x in toks) and (has_par or lesson_kind):
+        return mk("last_subject")
     if any(x.startswith(("экзамен", "зачет", "сесси", "консультац")) for x in toks):
         return mk("exam")
     # Не принимаем любое слово «задача/задание» за вопрос о домашней работе:
@@ -349,9 +351,6 @@ def detect_intent(text: str, today: date, catalog: list[tuple[str, str]] | None 
         return mk("teacher")
     if any(x.startswith(("аудитор", "кабинет")) or x in ("каб", "куда", "где") for x in toks) and (has_par or subject or num):
         return mk("room")
-    if subject and any(x.startswith("последн") for x in toks) and (has_par or lesson_kind):
-        return mk("last_subject")
-
     starts = _before(toks, ("когда", "сколько", "скольки"), ("начин", "начал", "начнем", "начнутся", "начнется"))
     if (_has(t, "первая пара", "первой пар", "первую пар", "к скольки", "с какой пары", "начало пар",
              "когда первая", "первая завтра") or starts
