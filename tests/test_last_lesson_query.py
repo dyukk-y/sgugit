@@ -1,0 +1,59 @@
+import asyncio
+import unittest
+from datetime import datetime
+
+from app import timeutil as tu
+from app.bot.core import Ctx
+from app.bot.logic_schedule import answer_intent
+from app.config import Settings
+from app.db.core import Database
+from app.db.repo import Repo
+from app.db.schema import migrate
+from app.models import LessonRec
+from app.services.nlu import detect_intent
+
+
+class LastLessonQueryTests(unittest.TestCase):
+    def test_last_lesson_and_last_lecture_are_selected_from_schedule(self):
+        async def go():
+            db = Database("sqlite:///:memory:")
+            await db.connect()
+            await migrate(db)
+            repo = Repo(db)
+            await repo.load_settings()
+            group = await repo.get_or_create_group("ИС-11")
+            await repo.ensure_user(700)
+            await repo.update_user(700, group_id=group["id"], subgroup=1)
+            await repo.apply_lessons([
+                LessonRec("ИС-11", "2026-10-12", 1, "09:00", "10:30",
+                          "Математика", "Иванов И. И.", "310", "Лекция", 1),
+                LessonRec("ИС-11", "2026-10-15", 2, "11:00", "12:30",
+                          "Математика", "Петров П. П.", "215", "Практика", 1),
+                LessonRec("ИС-11", "2026-10-16", 3, "13:00", "14:30",
+                          "Математика", "", "", "Лекция", 2),
+            ], manual=False)
+            user = await repo.get_user(700)
+            cfg = Settings("x", 1, "sqlite:///:memory:", "Asia/Novosibirsk",
+                           "https://sgugit.ru/raspisanie", 30, "/tmp/bk", "INFO")
+            ctx = Ctx(repo, cfg, user, datetime(2026, 10, 14, 12, 0, tzinfo=tu.tz()))
+
+            intent = detect_intent("последняя пара по математике", ctx.today,
+                                   [("математика", "Математика")])
+            self.assertEqual(intent.name, "last_subject")
+            screen = await answer_intent(ctx, intent, group["id"], subgroup=1)
+            self.assertIn("15 октября", screen.text)
+            self.assertIn("Практика", screen.text)
+
+            intent = detect_intent("последняя лекция по математике", ctx.today,
+                                   [("математика", "Математика")])
+            screen = await answer_intent(ctx, intent, group["id"], subgroup=1)
+            self.assertIn("12 октября", screen.text)
+            self.assertIn("Лекция", screen.text)
+            self.assertNotIn("Петров", screen.text)
+            await db.close()
+
+        asyncio.run(go())
+
+
+if __name__ == "__main__":
+    unittest.main()
