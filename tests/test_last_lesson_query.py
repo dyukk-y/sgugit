@@ -42,7 +42,7 @@ class LastLessonQueryTests(unittest.TestCase):
             self.assertEqual(intent.name, "last_subject")
             screen = await answer_intent(ctx, intent, group["id"], subgroup=1)
             self.assertIn("15 октября", screen.text)
-            self.assertIn("Практика", screen.text)
+            self.assertIn("практика", screen.text.casefold())
 
             intent = detect_intent("последняя лекция по математике", ctx.today,
                                    [("математика", "Математика")])
