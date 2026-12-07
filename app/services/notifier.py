@@ -75,11 +75,11 @@ class Notifier:
                         and lesson["subgroup"] != user["subgroup"]):
                     continue
                 days_left = (tu.parse_iso(lesson["day"]) - now.date()).days
-                try:
-                    lead_days = int(user.get("session_notify_days", 3))
-                except (TypeError, ValueError):
-                    lead_days = 3
-                if lead_days not in (0, 1, 3, 7) or days_left != lead_days:
+                raw_lead_days = str(user.get("session_notify_days", "3,1") or "3,1")
+                lead_days = {int(value) for value in raw_lead_days.split(",") if value in ("0", "1", "3", "7")}
+                if not lead_days:
+                    lead_days = {1, 3}
+                if days_left not in lead_days:
                     continue
                 uid = int(user["id"])
                 event_prefix = "file:" if lesson.get("source") else ""
