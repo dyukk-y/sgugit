@@ -37,6 +37,7 @@ class Intent:
     week_shift: int | None = None  # 0 - эта неделя, 1 - следующая (если спрашивали про неделю)
     explicit_day: bool = False
     teacher: str | None = None     # запрос преподавателя: «крылов» или «крылов аа»
+    lesson_kind: str | None = None  # тип занятия: лекция, практика, семинар или лабораторная
 
 
 def _resolve_numdate(m: re.Match, today: date) -> date | None:
@@ -289,12 +290,21 @@ def detect_intent(text: str, today: date, catalog: list[tuple[str, str]] | None 
     num = _lesson_number(toks)
     subject = find_subject(t, catalog) if catalog else None
     has_par = bool(_PAR_RE.search(t))
+    lesson_kind = None
+    if any(x.startswith("лекц") for x in toks):
+        lesson_kind = "лекция"
+    elif any(x.startswith("практик") for x in toks):
+        lesson_kind = "практика"
+    elif any(x.startswith("семинар") for x in toks):
+        lesson_kind = "семинар"
+    elif any(x.startswith(("лаборатор", "лаба")) for x in toks):
+        lesson_kind = "лабораторная"
 
     teacher_q = extract_teacher(text, known_surnames) if known_surnames else None
 
     def mk(name: str, **kw) -> Intent:
         return Intent(name=name, day=kw.get("day", day), num=kw.get("num", num), subject=subject,
-                      week_shift=week_shift, explicit_day=explicit, teacher=teacher_q)
+                      week_shift=week_shift, explicit_day=explicit, teacher=teacher_q, lesson_kind=lesson_kind)
 
     if _has(t, "помощь", "что умеешь", "что ты умеешь", "команды", "как пользоваться") or "help" in toks:
         return mk("help")
@@ -331,6 +341,9 @@ def detect_intent(text: str, today: date, catalog: list[tuple[str, str]] | None 
         return mk("teacher")
     if any(x.startswith(("аудитор", "кабинет")) or x in ("каб", "куда", "где") for x in toks) and (has_par or subject or num):
         return mk("room")
+    if subject and any(x.startswith("последн") for x in toks) and (has_par or lesson_kind):
+        return mk("last_subject")
+
     starts = _before(toks, ("когда", "сколько", "скольки"), ("начин", "начал", "начнем", "начнутся", "начнется"))
     if (_has(t, "первая пара", "первой пар", "первую пар", "к скольки", "с какой пары", "начало пар",
              "когда первая", "первая завтра") or starts
