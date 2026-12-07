@@ -435,24 +435,39 @@ async def answer_intent(ctx: Ctx, intent: Intent, gid: int, subgroup: int | None
         matches = [lesson for lesson in rows
                    if lesson["subject"].casefold() == intent.subject.casefold()
                    and not lesson.get("cancelled")]
-        if intent.lesson_kind:
+        if intent.lesson_kind and intent.lesson_kind != "пара":
             stems = {
                 "лекция": ("лекц",),
                 "практика": ("практ",),
                 "семинар": ("семинар",),
                 "лабораторная": ("лаборатор", "лаб"),
+                "контрольная": ("контрольн",),
+                "коллоквиум": ("коллоквиум",),
+                "консультация": ("консультац",),
             }.get(intent.lesson_kind, ())
             matches = [lesson for lesson in matches
                        if any(stem in (lesson.get("kind") or "").casefold().replace("ё", "е")
                               for stem in stems)]
         if not matches:
-            kind_label = f" типа «{intent.lesson_kind}»" if intent.lesson_kind else ""
-            return Screen(f"Последнее занятие{kind_label} по предмету «{fm.esc(intent.subject)}» в доступном расписании не найдено.")
+            title_by_kind = {
+                "пара": "Последняя пара", "лекция": "Последняя лекция",
+                "практика": "Последняя практика", "семинар": "Последний семинар",
+                "лабораторная": "Последняя лабораторная", "контрольная": "Последняя контрольная",
+                "коллоквиум": "Последний коллоквиум", "консультация": "Последняя консультация",
+            }
+            title = title_by_kind.get(intent.lesson_kind, "Последнее занятие")
+            return Screen(f"{title} по предмету «{fm.esc(intent.subject)}» в доступном расписании не найдено.")
         lesson = max(matches, key=lambda item: (item["day"], item.get("start_t") or "", item.get("num") or 0))
         day = tu.parse_iso(lesson["day"])
-        kind_label = f" · {fm.esc(intent.lesson_kind)}" if intent.lesson_kind else ""
+        title_by_kind = {
+            "пара": "Последняя пара", "лекция": "Последняя лекция",
+            "практика": "Последняя практика", "семинар": "Последний семинар",
+            "лабораторная": "Последняя лабораторная", "контрольная": "Последняя контрольная",
+            "коллоквиум": "Последний коллоквиум", "консультация": "Последняя консультация",
+        }
+        title = title_by_kind.get(intent.lesson_kind, "Последнее занятие")
         return Screen(
-            f"<b>Последнее занятие по предмету «{fm.esc(intent.subject)}»{kind_label}</b>\n"
+            f"<b>{title} по предмету «{fm.esc(intent.subject)}»</b>\n"
             f"📅 <b>{tu.DAYS_FULL[day.weekday()]}, {tu.fmt_date(day)}</b>\n"
             + "\n".join(fm._lesson_compact_lines(lesson)),
             _lesson_kb(day) if allow_kb else None, rich=True)
