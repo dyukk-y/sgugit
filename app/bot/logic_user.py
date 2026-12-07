@@ -365,8 +365,11 @@ async def session_screen(ctx: Ctx) -> Screen:
 
     group, rows = await _session_rows(ctx)
     enabled = bool(ctx.user.get("session_notify", 0))
+    lead_days = int(ctx.user.get("session_notify_days", 3) or 0)
+    lead_label = {0: "в день события", 1: "за 1 день", 3: "за 3 дня", 7: "за 7 дней"}.get(lead_days, "за 3 дня")
     lines = _session_header(group, ctx.user.get("subgroup"), enabled)
-    lines.extend(["", "Выберите дату, чтобы посмотреть зачёты, экзамены и консультации."])
+    lines.extend([f"⏰ Срок напоминания: <b>{lead_label}</b>", "",
+                  "Выберите дату, чтобы посмотреть зачёты, экзамены и консультации."])
     kb: Kb = []
     if rows:
         by_day: dict[str, int] = {}
@@ -384,6 +387,10 @@ async def session_screen(ctx: Ctx) -> Screen:
                       "Когда расписание появится, даты отобразятся здесь."])
     notify_label = "🔕 Выключить напоминания" if enabled else "🔔 Включить напоминания"
     kb.extend([
+        [Btn(("✅ " if lead_days == 0 else "") + "В день", "me:session:lead:0"),
+         Btn(("✅ " if lead_days == 1 else "") + "За 1 день", "me:session:lead:1")],
+        [Btn(("✅ " if lead_days == 3 else "") + "За 3 дня", "me:session:lead:3"),
+         Btn(("✅ " if lead_days == 7 else "") + "За 7 дней", "me:session:lead:7")],
         [Btn(notify_label, "me:session:notify")],
         [Btn("🔄 Обновить", "me:session:refresh")],
         [Btn("👤 Профиль", "me:prof"), Btn("🏠 Меню", "m:home")],
@@ -502,6 +509,12 @@ async def on_cb_me(ctx: Ctx, parts: list[str]) -> Out:
             ctx.user.update(await repo.get_user(ctx.uid) or {})
             return Out(screen=await session_screen(ctx),
                        toast="Напоминания о сессии включены" if enabled else "Напоминания о сессии выключены")
+        if action == "lead" and len(parts) > 2 and parts[2] in ("0", "1", "3", "7"):
+            days = int(parts[2])
+            await repo.update_user(ctx.uid, session_notify_days=days)
+            ctx.user.update(await repo.get_user(ctx.uid) or {})
+            label = {0: "в день события", 1: "за 1 день", 3: "за 3 дня", 7: "за 7 дней"}[days]
+            return Out(screen=await session_screen(ctx), toast=f"Напоминание настроено: {label}")
         if action == "day" and len(parts) > 2:
             return Out(screen=await session_day_screen(ctx, parts[2]))
         if action == "all":
