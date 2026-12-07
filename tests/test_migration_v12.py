@@ -24,6 +24,7 @@ class MigrationV14Tests(unittest.TestCase):
                 await db.execute("ALTER TABLE chats DROP COLUMN private_questions")
                 await db.execute("ALTER TABLE users DROP COLUMN hw_blocked")
                 await db.execute("ALTER TABLE users DROP COLUMN session_notify")
+                await db.execute("ALTER TABLE users DROP COLUMN session_notify_days")
                 await db.execute("DROP TABLE session_events")
                 await db.execute("ALTER TABLE staff DROP COLUMN position")
                 await db.execute("ALTER TABLE chats DROP COLUMN notifications_on")
