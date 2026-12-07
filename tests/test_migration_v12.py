@@ -45,7 +45,7 @@ class MigrationV14Tests(unittest.TestCase):
                 self.assertEqual(await db.scalar("SELECT fio FROM users WHERE id = ?", 101), "Иванов Иван")
                 self.assertEqual(await db.scalar("SELECT hw_blocked FROM users WHERE id = ?", 101), 0)
                 self.assertEqual(await db.scalar("SELECT session_notify FROM users WHERE id = ?", 101), 0)
-                self.assertEqual(await db.scalar("SELECT session_notify_days FROM users WHERE id = ?", 101), 3)
+                self.assertEqual(await db.scalar("SELECT session_notify_days FROM users WHERE id = ?", 101), "3,1")
                 self.assertEqual(await db.scalar("SELECT subject FROM lessons WHERE id = ?", 201), "Математика")
                 self.assertEqual(await db.scalar("SELECT title FROM chats WHERE chat_id = ?", -100123), "ИС-21")
                 self.assertEqual(await db.scalar("SELECT name FROM groups WHERE id = ?", 7), "ИС-21")
