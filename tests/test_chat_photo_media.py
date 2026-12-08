@@ -185,7 +185,8 @@ class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
         await tg.render(app, 123, NS(screen=screen, new_message=False))
         self.assertEqual(bot.photos, [])
         self.assertEqual(len(bot.rich_messages), 1)
-        self.assertIn(text, bot.rich_messages[0][1].html.split('\n', 1)[1])
+        rich_body = bot.rich_messages[0][1].html.split('\n', 1)[1].replace('<p>', '').replace('</p>', '')
+        self.assertEqual(rich_body, text)
         self.assertEqual(bot.messages, [])
         photo_id = app.anchors[123]
         self.assertEqual(photo_id, 79)
