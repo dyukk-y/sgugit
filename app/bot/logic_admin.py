@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+import logging
 
 from app import timeutil as tu
 from app.bot.core import ALL_PERMS, PERM_LABELS, Btn, Ctx, Kb, Out, Screen, home_btn, nav, pager
@@ -10,6 +11,8 @@ from app.services import backup as bk
 from app.services import export as ex
 from app.services import format as fm
 from app.services.fio import describe_reasons, short_name, validate_fio
+
+log = logging.getLogger(__name__)
 
 PAGE = 6
 DEFAULT_ADMIN_PERMS = ("users", "homework", "teachers", "stats")
@@ -278,18 +281,21 @@ async def _group_card(ctx: Ctx, chat_id: int) -> Out:
     title = row.get("title") or "Без названия"
     members = None
     photo_id = None
+    small_photo_id = None
     chat_type = "group"
     if bot and row.get("active"):
         try:
             info = await bot.get_chat(chat_id)
             title = info.title or title
             chat_type = {"group": "группа", "supergroup": "супергруппа"}.get(getattr(info.type, "value", info.type), "группа")
-            photo_id = info.photo.big_file_id if info.photo else None
+            if info.photo:
+                photo_id = getattr(info.photo, "big_file_id", None)
+                small_photo_id = getattr(info.photo, "small_file_id", None)
             members = await bot.get_chat_member_count(chat_id)
             if title != row.get("title"):
                 await repo.update_chat(chat_id, title=title)
         except Exception:
-            pass
+            log.exception("Не удалось получить сведения о группе %s", chat_id)
     group = await repo.get_group(row.get("group_id")) if row.get("group_id") else None
     added_event = await repo.db.fetchone(
         "SELECT detail, created_at FROM analytics_events "
@@ -354,8 +360,8 @@ async def _group_card(ctx: Ctx, chat_id: int) -> Out:
     kb = [[Btn("📊 История событий", f"ad:glog:{chat_id}:0")],
           [Btn("◀ К списку групп", "ad:groups")], nav("ad:menu")]
     out = Out(screen=Screen("\n".join(lines), kb))
-    if photo_id:
-        out.media = (photo_id, "chat_photo", f"🏘 {fm.esc(title)}")
+    if photo_id or small_photo_id:
+        out.media = (photo_id or small_photo_id, "chat_photo", f"🏘 {fm.esc(title)}", None, small_photo_id)
     return out
 
 
