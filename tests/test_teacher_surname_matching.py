@@ -52,7 +52,7 @@ class TeacherSurnameMatchingTests(unittest.TestCase):
         result = asyncio.run(teacher_answer(self._ctx(), "Татаренк"))
         self.assertIn("Возможно, вы имели в виду", result.text)
         self.assertIn("Татаренкова Людмила Ивановна", result.text)
-        self.assertIn("Титаренко Алексей Александрович", result.text)
+        self.assertIn("Титаренко Виктор Викторович", result.text)
         self.assertNotIn("Ближайшая пара", result.text)
 
 
