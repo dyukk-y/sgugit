@@ -312,6 +312,82 @@ async def _edit(app: App, chat_id: int, message_id: int, scr: Screen) -> bool:
         return False
 
 
+def _brand_teacher_photo(payload: bytes) -> bytes:
+    """Place the untouched teacher portrait between two branded bands.
+
+    The portrait is never cropped, stretched, blurred, or covered by text.
+    Its original pixel dimensions are preserved; branding lives only outside it.
+    """
+    from PIL import Image, ImageDraw, ImageFont, ImageOps
+
+    with Image.open(io.BytesIO(payload)) as source:
+        portrait = ImageOps.exif_transpose(source).convert("RGBA")
+    width, height = portrait.size
+    if width < 1 or height < 1:
+        raise ValueError("пустое изображение преподавателя")
+
+    band = max(76, min(180, int(width * 0.13)))
+    canvas = Image.new("RGB", (width, height + band * 2), "#101b31")
+    draw = ImageDraw.Draw(canvas)
+
+    font_paths = (
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
+        "DejaVuSans.ttf",
+    )
+
+    def fitted_font(text: str, preferred: int):
+        for size in range(preferred, 11, -1):
+            for font_path in font_paths:
+                try:
+                    candidate = ImageFont.truetype(font_path, size=size)
+                    box = draw.textbbox((0, 0), text, font=candidate)
+                    if box[2] - box[0] <= width - 32:
+                        return candidate
+                except OSError:
+                    continue
+        raise ValueError("не найден шрифт для брендирования портрета")
+
+    title = "СГУГиТ Расписание"
+    handle = "@SgugitScheduleBot"
+    title_font = fitted_font(title, max(18, min(72, int(width * 0.052))))
+    handle_font = fitted_font(handle, max(16, min(56, int(width * 0.040))))
+
+    # Subtle accent line and centered typography; neither touches the portrait.
+    draw.rectangle((0, 0, width, 5), fill="#55a6ff")
+    title_box = draw.textbbox((0, 0), title, font=title_font)
+    title_w, title_h = title_box[2] - title_box[0], title_box[3] - title_box[1]
+    draw.text(((width - title_w) / 2, (band - title_h) / 2 - title_box[1]),
+              title, font=title_font, fill="#ffffff")
+
+    # Composite the original portrait at native dimensions, without cropping or scaling.
+    canvas_rgba = canvas.convert("RGBA")
+    canvas_rgba.alpha_composite(portrait, (0, band))
+    canvas = canvas_rgba.convert("RGB")
+    draw = ImageDraw.Draw(canvas)
+    footer_y = band + height
+    draw.rectangle((0, footer_y, width, footer_y + 4), fill="#55a6ff")
+    handle_box = draw.textbbox((0, 0), handle, font=handle_font)
+    handle_w, handle_h = handle_box[2] - handle_box[0], handle_box[3] - handle_box[1]
+    draw.text(((width - handle_w) / 2,
+               footer_y + (band - handle_h) / 2 - handle_box[1]),
+              handle, font=handle_font, fill="#d9eaff")
+
+    output = io.BytesIO()
+    canvas.save(output, format="PNG", optimize=True)
+    branded = output.getvalue()
+    if len(branded) <= MAX_UPLOAD:
+        return branded
+
+    # Keep native dimensions if PNG is too large; JPEG compression is the fallback.
+    output = io.BytesIO()
+    canvas.save(output, format="JPEG", quality=90, optimize=True)
+    branded = output.getvalue()
+    if len(branded) > MAX_UPLOAD:
+        raise ValueError("брендированный портрет превышает лимит Telegram")
+    return branded
+
+
 async def render(app: App, chat_id: int, out: Out, source: Message | None = None) -> None:
     """Показывает экран; фото преподавателя остаётся частью карточки и корректно удаляется при навигации."""
     scr = out.screen
@@ -356,7 +432,8 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
                 payload = response.content
             if not content_type.startswith("image/") or not payload or len(payload) > MAX_UPLOAD:
                 raise ValueError("официальная страница не вернула допустимое изображение")
-            photo = BufferedInputFile(payload, filename="teacher-photo")
+            branded_payload = _brand_teacher_photo(payload)
+            photo = BufferedInputFile(branded_payload, filename="teacher-photo.png")
             if len(text) <= 1024:
                 photo_msg = await app.bot.send_photo(
                     chat_id, photo, caption=text,
