@@ -54,6 +54,19 @@ class LastLessonQueryTests(unittest.TestCase):
             self.assertIn("12 октября", screen.text)
             self.assertIn("лекция", screen.text.casefold())
             self.assertNotIn("Петров", screen.text)
+
+            # Without published session dates, a future lesson later today is
+            # not yet the "last" completed lesson.
+            second_group = await repo.get_or_create_group("ПР-11")
+            await repo.apply_lessons([
+                LessonRec("ПР-11", "2026-10-13", 1, "09:00", "10:30",
+                          "Математика", "Иванов И. И.", "310", "Лекция", None),
+                LessonRec("ПР-11", "2026-10-14", 2, "15:00", "16:30",
+                          "Математика", "Петров П. П.", "215", "Практика", None),
+            ], manual=False)
+            screen = await answer_intent(ctx, intent, second_group["id"], subgroup=None)
+            self.assertIn("13 октября", screen.text)
+            self.assertNotIn("Петров", screen.text)
             await db.close()
 
         asyncio.run(go())
