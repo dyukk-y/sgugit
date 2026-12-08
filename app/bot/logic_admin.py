@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+import logging
 
 from app import timeutil as tu
 from app.bot.core import ALL_PERMS, PERM_LABELS, Btn, Ctx, Kb, Out, Screen, home_btn, nav, pager
@@ -10,6 +11,8 @@ from app.services import backup as bk
 from app.services import export as ex
 from app.services import format as fm
 from app.services.fio import describe_reasons, short_name, validate_fio
+
+log = logging.getLogger(__name__)
 
 PAGE = 6
 DEFAULT_ADMIN_PERMS = ("users", "homework", "teachers", "stats")
