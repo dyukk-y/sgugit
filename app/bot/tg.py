@@ -373,6 +373,16 @@ async def _homework_media_problem(app: App, chat_id: int, homework_id: int | Non
 
 
 async def deliver_side_effects(app: App, chat_id: int, out: Out) -> None:
+    # Экран преподавателя уже отправлен; фото идёт отдельным сообщением сразу следом.
+    # При недоступной картинке карточка остаётся доступна как обычный текст.
+    photo_url = getattr(out.screen, "photo_url", None) if out.screen else None
+    if isinstance(photo_url, str) and (
+            photo_url.startswith("https://sgugit.ru/") or
+            photo_url.startswith("https://www.sgugit.ru/")):
+        try:
+            await app.bot.send_photo(chat_id, photo_url)
+        except TelegramAPIError as exc:
+            log.warning("Не удалось отправить фото преподавателя %s: %s", photo_url, exc)
     for uid, scr in out.notify:
         await app.sender.enqueue(uid, scr)
     for uid, scr, delay in out.notify_timed:
