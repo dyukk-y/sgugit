@@ -21,8 +21,8 @@ BUTTON_STATES = {"hw:pick", "hw:confirm", "reg:fio_confirm", "ad:bc_confirm", "a
 def _parse_group_pair_query(text: str, today: date) -> tuple[str, int, date] | None:
     """Разбирает «ИС-11 пара 2 завтра» в явный запрос пары другой группы."""
     match = re.match(
-        r"^(?:расписание\\s+(?:группы\\s+)?)?([A-Za-zА-Яа-яЁё]{1,4}[- ]?\\d{2}(?:[. -]?\\d)?)"
-        r"\\s+(?:пара|пары)\\s*№?\\s*(\\d{1,2})(?:\\s+(.+))?$",
+        r"^(?:расписание\s+(?:группы\s+)?)?([A-Za-zА-Яа-яЁё]{1,4}[- ]?\d{2}(?:[. -]?\d)?)"
+        r"\s+(?:пара|пары)\s*№?\s*(\d{1,2})(?:\s+(.+))?$",
         (text or "").strip(), flags=re.I,
     )
     if not match:
