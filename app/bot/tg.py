@@ -1536,16 +1536,7 @@ def build_router(app: App) -> Router:
                 r"\b(расписан\w*|пара|пары|занят\w*|аудитор\w*|предмет\w*|кто ведет|кто ведёт|где проходит|сегодня|завтра|послезавтра)\b",
                 request_text.casefold()):
             try:
-                if scr.rich:
-                    try:
-                        await app.bot.send_rich_message(
-                            chat_id=message.from_user.id,
-                            rich_message=InputRichMessage(html=schedule_rich_html(scr.text)))
-                    except TelegramAPIError as e:
-                        log.debug("Rich DM недоступен, используем обычный текст: %s", e)
-                        await app.bot.send_message(message.from_user.id, scr.text[:MAX_TEXT])
-                else:
-                    await app.bot.send_message(message.from_user.id, scr.text[:MAX_TEXT])
+                await _send_screen_message(app.bot, message.from_user.id, scr)
             except TelegramForbiddenError:
                 link = f"https://t.me/{app.username}?start=group_access"
                 await _reply_group(app, message,
