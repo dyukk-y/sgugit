@@ -477,12 +477,27 @@ async def deliver_side_effects(app: App, chat_id: int, out: Out) -> None:
         await asyncio.sleep(0.05)  # ограничиваем скорость массовой отправки медиа
     if out.media:
         file_id, kind, caption, *media_extra = out.media
-        homework_id = media_extra[0] if media_extra else None
+        homework_id = media_extra[0] if media_extra and isinstance(media_extra[0], int) else None
         try:
             if kind == "chat_photo":
-                # ChatPhoto file_id is downloadable, but cannot be passed directly
-                # to sendPhoto. Re-upload its bytes as a regular photo.
-                await _send_chat_photo(app.bot, chat_id, file_id, caption)
+                # ChatPhoto IDs are downloadable, but cannot be passed directly
+                # to sendPhoto. Try the large avatar first, then Telegram's small
+                # variant in case the large file is temporarily unavailable.
+                candidates = [file_id]
+                if media_extra and isinstance(media_extra[-1], str) and media_extra[-1] not in candidates:
+                    candidates.append(media_extra[-1])
+                last_error = None
+                for candidate in candidates:
+                    if not candidate:
+                        continue
+                    try:
+                        await _send_chat_photo(app.bot, chat_id, candidate, caption)
+                        last_error = None
+                        break
+                    except (TelegramAPIError, ValueError, OSError) as exc:
+                        last_error = exc
+                if last_error is not None:
+                    raise last_error
             elif kind == "photo":
                 photo_id = _photo_file_id(file_id)
                 if not photo_id:
