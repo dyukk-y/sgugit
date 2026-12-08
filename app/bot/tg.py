@@ -743,7 +743,7 @@ def _parse_inline_lesson_query(raw: str, today: date) -> tuple[str, str, date, i
 def _inline_teacher_photo_caption(text: str) -> str:
     """Короткая подпись портрета с именем и началом расписания (лимит Telegram — 1024)."""
     lines = [line.strip() for line in text.splitlines() if line.strip()]
-    caption = "\\n".join(lines[:6])
+    caption = "\n".join(lines[:6])
     if len(caption) > 1024:
         caption = lines[0] if lines else "Преподаватель СГУГиТ"
     return caption[:1024]
