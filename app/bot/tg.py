@@ -466,9 +466,10 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
             log.warning("Не удалось отправить фото преподавателя %s: %s", chat_id, exc)
 
     try:
-        if scr.rich:
+        rich_sender = getattr(app.bot, "send_rich_message", None)
+        if scr.rich and callable(rich_sender):
             try:
-                msg = await app.bot.send_rich_message(
+                msg = await rich_sender(
                     chat_id=chat_id, rich_message=InputRichMessage(html=schedule_rich_html(text)),
                     reply_markup=to_markup(scr.kb))
             except TelegramAPIError as e:
