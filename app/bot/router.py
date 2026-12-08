@@ -1,19 +1,40 @@
 """Маршрутизация: превращает нажатия, тексты и команды в результат Out. Не зависит от aiogram."""
 from __future__ import annotations
 
-from datetime import timedelta
+import re
+from datetime import date, timedelta
 
 from app import timeutil as tu
 from app.bot import logic_admin, logic_hw, logic_schedule as ls, logic_teacher, logic_teachers, logic_user
 from app.bot.core import Btn, Ctx, Out, Screen, home_btn
+from app.db.repo import canonical_group_name
 from app.services import format as fm
-from app.services.nlu import Intent, detect_intent, parse_hw_phrase
+from app.services.nlu import Intent, detect_intent, parse_hw_phrase, parse_when
 
 UNKNOWN_HINT = ("Не понял вопрос 🤔 Попробуйте, например: «какие завтра пары?», «где завтра первая пара?», "
                 "«что задали?» — или пользуйтесь кнопками.")
 
 # состояния, в которых бот ждёт нажатия кнопки, а не текста
 BUTTON_STATES = {"hw:pick", "hw:confirm", "reg:fio_confirm", "ad:bc_confirm", "ad:restore_confirm", "hd:bc_confirm", "p:confirm"}
+
+
+def _parse_group_pair_query(text: str, today: date) -> tuple[str, int, date] | None:
+    """Разбирает «ИС-11 пара 2 завтра» в явный запрос пары другой группы."""
+    match = re.match(
+        r"^(?:расписание\s+(?:группы\s+)?)?([A-Za-zА-Яа-яЁё]{1,4}[- ]?\d{2}(?:[. -]?\d)?)"
+        r"\s+(?:пара|пары)\s*№?\s*(\d{1,2})(?:\s+(.+))?$",
+        (text or "").strip(), flags=re.I,
+    )
+    if not match:
+        return None
+    group = canonical_group_name(match.group(1))
+    if not group:
+        return None
+    number = int(match.group(2))
+    if number < 1 or number > 12:
+        return None
+    day, _ = parse_when(match.group(3) or "", today)
+    return group, number, day or today
 
 
 def _banned(ctx: Ctx) -> Out:
@@ -131,6 +152,26 @@ async def handle_text(ctx: Ctx, text: str, text_html: str | None = None) -> Out:
         return Out(screen=await logic_teacher.menu(ctx), clear_state=True)
     if not ctx.registered:
         return await logic_user.start(ctx)
+    explicit_pair = _parse_group_pair_query(text, ctx.today)
+    if explicit_pair:
+        group_code, lesson_num, lesson_day = explicit_pair
+        candidates = await ctx.repo.search_groups(group_code, 10)
+        exact = [row for row in candidates if canonical_group_name(row.get("name", "")) == group_code]
+        if not exact:
+            return Out(screen=Screen(f"Группу «{fm.esc(group_code)}» не нашёл. Проверьте код группы."))
+        if len(exact) > 1:
+            return Out(screen=Screen(f"Нашёл несколько вариантов группы «{fm.esc(group_code)}». Уточните полное обозначение."))
+        group_row = exact[0]
+        answer = await ls.answer_intent(
+            ctx, Intent("day", day=lesson_day, num=lesson_num, explicit_day=True),
+            int(group_row["id"]), None,
+        )
+        if answer is not None:
+            answer.text = f"🎓 <b>Группа {fm.esc(group_row['name'])}</b>\n" + answer.text
+            if answer.kb is None:
+                answer.kb = [[home_btn()]]
+            return Out(screen=answer)
+
     gid = ctx.user["group_id"]
     catalog = await ctx.repo.subject_catalog()
     phrase = parse_hw_phrase(text, catalog, ctx.today)

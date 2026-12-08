@@ -74,6 +74,19 @@ class T(unittest.TestCase):
         self.check("когда физра", "when_subject", subject="Физическая культура")
         self.check("какая завтра 3 пара", "day", num=3)
 
+    def test_last_lesson_before_session_without_subject(self):
+        intent = detect_intent("последняя пара перед зачетом", TODAY, CAT)
+        self.assertIsNotNone(intent)
+        self.assertEqual(intent.name, "last_subject")
+        self.assertIsNone(intent.subject)
+
+    def test_teacher_surname_and_date_is_a_schedule_query(self):
+        intent = detect_intent("расписание Иванова 25.10", TODAY, CAT, {"иванова"})
+        self.assertIsNotNone(intent)
+        self.assertEqual(intent.name, "find_teacher")
+        self.assertEqual(intent.teacher, "иванова")
+        self.assertEqual(intent.day, date(2026, 10, 25))
+
     def test_last_lesson_by_subject_and_type(self):
         cases = [
             ("последняя пара по математике", "пара"),

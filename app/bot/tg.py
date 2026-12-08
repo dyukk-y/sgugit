@@ -17,7 +17,7 @@ from typing import Any
 from aiogram import BaseMiddleware, Bot, F, Router
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
 from aiogram.types import (BufferedInputFile, CallbackQuery, ChatMemberUpdated, InlineKeyboardButton,
-                           InlineKeyboardMarkup, Message, ReplyParameters, InlineQuery, InlineQueryResultArticle, InputTextMessageContent, InputRichMessage)
+                           InlineKeyboardMarkup, Message, ReplyParameters, InlineQuery, InlineQueryResultArticle, InlineQueryResultPhoto, InputTextMessageContent, InputRichMessage)
 
 from app.bot import logic_chat, router as logic_router, runtime
 from app.bot.core import Btn, Ctx, Kb, Out, Screen
@@ -272,6 +272,23 @@ async def safe_delete(message: Message | None) -> None:
         pass
 
 
+async def _send_screen_message(bot: Bot, chat_id: int, scr: Screen,
+                             reply_markup=None, reply_parameters=None) -> Message:
+    """Отправляет экран в Rich Messages с безопасным HTML-fallback."""
+    text = scr.text if scr.html_content else scr.text[:MAX_TEXT]
+    rich_sender = getattr(bot, "send_rich_message", None)
+    if scr.rich and callable(rich_sender):
+        try:
+            return await rich_sender(
+                chat_id=chat_id, rich_message=InputRichMessage(html=schedule_rich_html(text)),
+                reply_markup=reply_markup, reply_parameters=reply_parameters)
+        except TelegramAPIError as e:
+            log.debug("Rich send недоступен, используем HTML: %s", e)
+    return await bot.send_message(
+        chat_id, text, reply_markup=reply_markup, reply_parameters=reply_parameters,
+        parse_mode="HTML")
+
+
 async def _edit(app: App, chat_id: int, message_id: int, scr: Screen) -> bool:
     text = scr.text if scr.html_content else scr.text[:MAX_TEXT]
     markup = to_markup(scr.kb)
@@ -423,8 +440,19 @@ async def deliver_side_effects(app: App, chat_id: int, out: Out) -> None:
     for uid, scr in out.notify:
         await app.sender.enqueue(uid, scr)
     for uid, scr, delay in out.notify_timed:
+        text = scr.text if scr.html_content else scr.text[:MAX_TEXT]
+        markup = to_markup(scr.kb)
         try:
-            msg = await app.bot.send_message(uid, scr.text[:MAX_TEXT], reply_markup=to_markup(scr.kb), parse_mode="HTML")
+            if scr.rich:
+                try:
+                    msg = await app.bot.send_rich_message(
+                        chat_id=uid, rich_message=InputRichMessage(html=schedule_rich_html(text)),
+                        reply_markup=markup)
+                except TelegramAPIError as e:
+                    log.debug("Rich timed notification недоступно, используем HTML: %s", e)
+                    msg = await app.bot.send_message(uid, text, reply_markup=markup, parse_mode="HTML")
+            else:
+                msg = await app.bot.send_message(uid, text, reply_markup=markup, parse_mode="HTML")
         except TelegramBadRequest as e:
             if _is(e, "can't parse entities"):
                 log.exception("Не удалось разобрать HTML уведомления для пользователя %s", uid)
@@ -729,6 +757,39 @@ def _looks_like_group_query(value: str) -> bool:
     return bool(re.fullmatch(r"[A-Za-zА-Яа-яЁё]{1,8}[- ]?\d{1,4}(?:[. -]\d{1,3})?", value.strip()))
 
 
+def _parse_inline_lesson_query(raw: str, today: date) -> tuple[str, str, date, int | None]:
+    """Разбирает «ИС-11 пара 2 завтра» и возвращает фильтр номера пары."""
+    group_input = re.sub(r"^расписание\s+(?:группы\s+)?", "", raw.strip(), flags=re.I)
+    match = re.search(r"\b(?:пара|пары)\s*№?\s*(\d{1,2})\b", group_input, flags=re.I)
+    lesson_num = int(match.group(1)) if match else None
+    cleaned = (group_input[:match.start()] + " " + group_input[match.end():]).strip() if match else group_input
+    group, mode, selected = _parse_inline_query(cleaned, today)
+    if lesson_num is not None and mode == "choices":
+        mode, selected = "day", today
+    return group, mode, selected, lesson_num
+
+
+def _is_explicit_inline_teacher_query(raw: str) -> bool:
+    return bool(re.match(r"^(?:преподаватель|препод|расписание\s+преподавателя)\s+", raw.strip(), flags=re.I))
+
+
+def _inline_teacher_query(raw: str) -> str:
+    """Удаляет разговорный префикс перед фамилией преподавателя."""
+    return re.sub(
+        r"^(?:расписание(?:\s+преподавателя)?|преподаватель|препод)\s+",
+        "", raw.strip(), flags=re.I,
+    ).strip()
+
+
+def _inline_teacher_photo_caption(text: str) -> str:
+    """Короткая подпись портрета с именем и началом расписания (лимит Telegram — 1024)."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    caption = "\n".join(lines[:6])
+    if len(caption) > 1024:
+        caption = lines[0] if lines else "Преподаватель СГУГиТ"
+    return caption[:1024]
+
+
 def _teacher_result_id(name: str) -> str:
     """Stable ASCII inline-result ID within Telegram's 64-byte limit."""
     digest = hashlib.sha1(name.casefold().encode("utf-8")).hexdigest()[:20]
@@ -791,7 +852,15 @@ def _inline_pretty_schedule(text: str) -> str:
             out.append(lines[i])
         i += 1
     rendered = "\n".join(out)
-    return rendered if len(rendered) <= MAX_TEXT else text[:MAX_TEXT]
+    if len(rendered) <= MAX_TEXT:
+        return rendered
+    # Fallback is escaped plain text: never cut an HTML tag in half.
+    plain = re.sub(r"<[^>]*>", "", text).strip()
+    escaped = fm.esc(plain)
+    while len(escaped) > MAX_TEXT - 100 and plain:
+        plain = plain[:max(1, int(len(plain) * 0.8))]
+        escaped = fm.esc(plain)
+    return "📚 <b>РАСПИСАНИЕ</b>\n\n" + escaped + "\n<i>Текст сокращён.</i>"
 
 def build_router(app: App) -> Router:
     r = Router(name="main")
@@ -832,12 +901,32 @@ def build_router(app: App) -> Router:
         # ---------------- Inline mode: быстрый выбор вида расписания прямо в любом чате ----------------
         @r.inline_query()
         async def inline_schedule(query: InlineQuery) -> None:
+            try:
+                await asyncio.wait_for(_inline_schedule_impl(query), timeout=7.0)
+            except asyncio.TimeoutError:
+                log.warning("Inline query timed out: %s", query.id)
+                await _answer_inline_query(query, [InlineQueryResultArticle(
+                    id="inline-timeout", title="Запрос занял слишком много времени",
+                    description="Уточните группу, дату или фамилию преподавателя",
+                    input_message_content=InputTextMessageContent(
+                        message_text="Не успел собрать расписание. Уточните запрос и попробуйте ещё раз.",
+                        parse_mode="HTML"))])
+            except Exception:
+                log.exception("Ошибка обработки inline query %s", query.id)
+                await _answer_inline_query(query, [InlineQueryResultArticle(
+                    id="inline-error", title="Не удалось собрать расписание",
+                    description="Попробуйте уточнить запрос или повторить позже",
+                    input_message_content=InputTextMessageContent(
+                        message_text="Не удалось загрузить расписание. Попробуйте ещё раз чуть позже.",
+                        parse_mode="HTML"))])
+
+        async def _inline_schedule_impl(query: InlineQuery) -> None:
             raw = (query.query or "").strip()
             today = tu.now_local().date()
-            group_query, mode, selected_day = _parse_inline_query(raw, today)
+            group_query, mode, selected_day, lesson_num = _parse_inline_lesson_query(raw, today)
 
-            teacher_query = re.sub(r"^(?:преподаватель|препод)\s+", "", raw, flags=re.I).strip()
-            explicit_teacher = teacher_query != raw
+            teacher_query = _inline_teacher_query(raw)
+            explicit_teacher = _is_explicit_inline_teacher_query(raw)
             # Коды учебных групп содержат номер (например, ИС-11). Обычную фамилию
             # нельзя отправлять в нечёткий поиск групп: он может перехватить запрос.
             group_like = _looks_like_group_query(group_query)
@@ -863,14 +952,25 @@ def build_router(app: App) -> Router:
                              or "не нашёл ни в расписании, ни в справочнике" in teacher_text)
                 if not not_found:
                     clean_name = teacher_input or teacher_query or raw
-                    result = InlineQueryResultArticle(
+                    article = InlineQueryResultArticle(
                         id=_teacher_result_id(clean_name),
                         title=f"👨‍🏫 {clean_name[:55]}",
-                        description="Преподаватель · ближайшая пара · аудитория и подразделение",
+                        description="Преподаватель · расписание, аудитория и подразделение",
                         input_message_content=InputTextMessageContent(
                             message_text=_inline_pretty_schedule(teacher_text),
                             parse_mode="HTML", disable_web_page_preview=True))
-                    await _answer_inline_query(query, [result])
+                    teacher_results = [article]
+                    photo_url = teacher_screen.photo_url
+                    if isinstance(photo_url, str) and photo_url.startswith(("https://sgugit.ru/", "https://www.sgugit.ru/")):
+                        teacher_results.insert(0, InlineQueryResultPhoto(
+                            id=_teacher_result_id(clean_name + "-photo"),
+                            photo_url=photo_url,
+                            thumbnail_url=photo_url,
+                            title=f"🧑‍🏫 {clean_name[:55]}",
+                            description="Фотография преподавателя и краткая карточка",
+                            caption=_inline_teacher_photo_caption(teacher_text),
+                            parse_mode="HTML"))
+                    await _answer_inline_query(query, teacher_results)
                     return
 
             # Нечёткий поиск групп выполняем только для строк, похожих на код группы.
@@ -923,6 +1023,8 @@ def build_router(app: App) -> Router:
                     if view == "week":
                         monday = tu.monday_of(day)
                         lessons = [l for l in week_lessons if tu.iso(monday) <= l["day"] <= tu.iso(monday + timedelta(days=6))]
+                        if lesson_num is not None:
+                            lessons = [l for l in lessons if int(l.get("num") or 0) == lesson_num]
                         body = fm.week_text(monday, lessons, group_name=title)
                         if monday <= today <= monday + timedelta(days=6):
                             today_lessons = [l for l in lessons if l["day"] == tu.iso(today)]
@@ -937,6 +1039,8 @@ def build_router(app: App) -> Router:
                                 body = "\n".join(parts)
                     else:
                         lessons = [l for l in week_lessons if l["day"] == tu.iso(day)]
+                        if lesson_num is not None:
+                            lessons = [l for l in lessons if int(l.get("num") or 0) == lesson_num]
                         body = fm.day_text(day, lessons, group_name=title)
                         if day == today:
                             current, upcoming = fm.now_status(lessons, tu.now_local())
@@ -951,7 +1055,8 @@ def build_router(app: App) -> Router:
                     body = _inline_pretty_schedule(body)
                     count = len(lessons)
                     built.append(InlineQueryResultArticle(
-                        id=f"g{gid}-{view}-{tu.iso(day)}", title=f"{title} · {label}",
+                        id=f"g{gid}-{view}-{tu.iso(day)}" + (f"-p{lesson_num}" if lesson_num is not None else ""),
+                        title=f"{title} · " + (f"пара {lesson_num} · {label}" if lesson_num is not None else label),
                         description=(f"{count} занятий · нажмите, чтобы отправить" if count else
                                      "Занятий нет · нажмите, чтобы отправить"),
                         input_message_content=InputTextMessageContent(
@@ -1431,16 +1536,7 @@ def build_router(app: App) -> Router:
                 r"\b(расписан\w*|пара|пары|занят\w*|аудитор\w*|предмет\w*|кто ведет|кто ведёт|где проходит|сегодня|завтра|послезавтра)\b",
                 request_text.casefold()):
             try:
-                if scr.rich:
-                    try:
-                        await app.bot.send_rich_message(
-                            chat_id=message.from_user.id,
-                            rich_message=InputRichMessage(html=schedule_rich_html(scr.text)))
-                    except TelegramAPIError as e:
-                        log.debug("Rich DM недоступен, используем обычный текст: %s", e)
-                        await app.bot.send_message(message.from_user.id, scr.text[:MAX_TEXT])
-                else:
-                    await app.bot.send_message(message.from_user.id, scr.text[:MAX_TEXT])
+                await _send_screen_message(app.bot, message.from_user.id, scr)
             except TelegramForbiddenError:
                 link = f"https://t.me/{app.username}?start=group_access"
                 await _reply_group(app, message,
@@ -1569,7 +1665,7 @@ async def _send_chat_settings(app: App, message: Message, chat: dict | None) -> 
         await _reply_group(app, message, "Настройки доступны администраторам группы и пользователю, который добавил бота.", chat)
         return
     scr = await logic_chat.screen(app.repo, chat)
-    await message.answer(scr.text, reply_markup=to_markup(scr.kb))
+    await _send_screen_message(app.bot, message.chat.id, scr, reply_markup=to_markup(scr.kb))
 
 
 async def _chat_settings_action(app: App, cb: CallbackQuery) -> None:
@@ -1595,11 +1691,8 @@ async def _chat_settings_action(app: App, cb: CallbackQuery) -> None:
         return
     if parts[2] == "open":
         scr = await logic_chat.screen(app.repo, chat)
-        try:
-            await msg.edit_text(scr.text, reply_markup=to_markup(scr.kb))
-        except TelegramBadRequest as e:
-            if not _is(e, "message is not modified"):
-                raise
+        if not await _edit(app, cid, msg.message_id, scr):
+            log.warning("Не удалось обновить экран настроек чата %s", cid)
         return
     problem = await logic_chat.apply(app.repo, chat, user, parts[2])
     if problem:
@@ -1607,11 +1700,8 @@ async def _chat_settings_action(app: App, cb: CallbackQuery) -> None:
         return
     chat = await app.repo.get_chat(cid) or chat
     scr = await logic_chat.screen(app.repo, chat)
-    try:
-        await msg.edit_text(scr.text, reply_markup=to_markup(scr.kb))
-    except TelegramBadRequest as e:
-        if not _is(e, "message is not modified"):
-            raise
+    if not await _edit(app, cid, msg.message_id, scr):
+        log.warning("Не удалось обновить экран настроек чата %s", cid)
 
 
 async def answer_due_questions(app: App) -> int:
@@ -1624,7 +1714,8 @@ async def answer_due_questions(app: App) -> int:
         reply = ReplyParameters(message_id=p["message_id"], allow_sending_without_reply=True)
         try:
             try:
-                sent = await app.bot.send_message(p["chat_id"], scr.text[:MAX_TEXT], reply_parameters=reply)
+                sent = await _send_screen_message(
+                    app.bot, p["chat_id"], scr, reply_parameters=reply)
             except TelegramBadRequest as e:
                 if not _is(e, "can't parse entities"):
                     raise

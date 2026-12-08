@@ -4,8 +4,8 @@ import unittest
 from types import SimpleNamespace
 
 from aiogram.exceptions import TelegramBadRequest
-from app.bot.core import Screen
-from app.bot.tg import Sender, _edit, _photo_file_id
+from app.bot.core import Out, Screen
+from app.bot.tg import Sender, _edit, _photo_file_id, deliver_side_effects
 
 
 class FakeRepo:
@@ -58,6 +58,41 @@ class SenderDeliveryTests(unittest.TestCase):
             self.assertFalse(await sender.send_confirmed(100, Screen("not delivered")))
             self.assertEqual(len(bot.calls), 3)  # rich attempt + rich and HTML fallback attempts
             await sender.stop()
+        asyncio.run(go())
+
+    def test_timed_notification_uses_rich_message_and_keeps_expiry(self):
+        async def go():
+            class Db:
+                def __init__(self):
+                    self.calls = []
+
+                async def execute(self, query, *params):
+                    self.calls.append((query, params))
+
+            bot = FakeBot()
+            repo = SimpleNamespace(db=Db())
+            app = SimpleNamespace(bot=bot, repo=repo, sender=None)
+            screen = Screen("<b>💬 Ответ администрации</b>\\nТекст ответа")
+            await deliver_side_effects(app, 100, Out(notify_timed=[(200, screen, 3600)]))
+            self.assertEqual(len(bot.calls), 1)
+            self.assertIn("rich_message", bot.calls[0][1])
+            self.assertEqual(repo.db.calls[0][1][0:2], (200, 1))
+            self.assertGreater(repo.db.calls[0][1][2], 0)
+
+        asyncio.run(go())
+
+    def test_timed_notification_falls_back_to_html_if_rich_is_unavailable(self):
+        async def go():
+            bot = FakeBot()
+            bot.fail = True
+            repo = SimpleNamespace(db=SimpleNamespace(execute=lambda *args: None))
+            app = SimpleNamespace(bot=bot, repo=repo, sender=None)
+            with self.assertRaises(RuntimeError):
+                await deliver_side_effects(app, 100, Out(notify_timed=[(200, Screen("<b>Ответ</b>"), 3600)]))
+            self.assertEqual(len(bot.calls), 2)
+            self.assertIn("rich_message", bot.calls[0][1])
+            self.assertEqual(bot.calls[1][1]["parse_mode"], "HTML")
+
         asyncio.run(go())
 
     def test_edit_prefers_rich_and_keeps_html_fallback_formatted(self):

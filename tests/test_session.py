@@ -59,6 +59,35 @@ class SessionReminders(unittest.TestCase):
 
 
 
+class SessionDateBoundaryTests(unittest.TestCase):
+    def test_last_lesson_is_not_guessed_without_published_session_dates(self):
+        async def go():
+            from app.bot.logic_schedule import answer_intent
+            from app.services.nlu import Intent
+            db = Database("sqlite:///:memory:")
+            await db.connect()
+            await migrate(db)
+            repo = Repo(db)
+            await repo.load_settings()
+            await repo.ensure_user(599)
+            group = await repo.get_or_create_group("ИС-11")
+            await repo.update_user(599, group_id=group["id"])
+            await repo.apply_lessons([
+                LessonRec("ИС-11", "2026-10-10", 1, "09:00", "10:30",
+                          "Математика", "Иванов И. И.", "310", "Лекция", None),
+            ], manual=False)
+            user = await repo.get_user(599)
+            cfg = Settings("x", 1, "sqlite:///:memory:", "Asia/Novosibirsk",
+                           "https://sgugit.ru/raspisanie", 30, "/tmp/bk", "INFO")
+            ctx = Ctx(repo, cfg, user, datetime(2026, 10, 14, 12, 0, tzinfo=tu.tz()))
+            screen = await answer_intent(ctx, Intent("last_subject", subject="Математика", lesson_kind="пара"),
+                                         group["id"], None, allow_kb=False)
+            self.assertIn("Даты ближайших зачётов и экзаменов ещё не опубликованы", screen.text)
+            self.assertNotIn("09:00", screen.text)
+            await db.close()
+        asyncio.run(go())
+
+
 class SessionNavigation(unittest.TestCase):
     def test_session_home_shows_dates_and_day_screen_shows_events(self):
         async def go():

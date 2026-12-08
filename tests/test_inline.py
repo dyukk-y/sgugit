@@ -8,6 +8,9 @@ from app.bot.tg import (
     _inline_pretty_schedule,
     _looks_like_group_query,
     _parse_inline_query,
+    _parse_inline_lesson_query,
+    _inline_teacher_query,
+    _is_explicit_inline_teacher_query,
     _teacher_result_id,
 )
 
@@ -48,6 +51,30 @@ class InlineQueryParsingTests(unittest.TestCase):
         self.assertEqual(_parse_inline_query("ИС-11 пт", self.today),
                          ("ИС-11", "day", self.today))
 
+    def test_specific_lesson_query_with_date(self):
+        self.assertEqual(_parse_inline_lesson_query("ИС-11 пара 2 завтра", self.today),
+                         ("ИС-11", "day", date(2026, 11, 14), 2))
+
+    def test_specific_lesson_query_defaults_to_today(self):
+        self.assertEqual(_parse_inline_lesson_query("ИС-11 пара №2", self.today),
+                         ("ИС-11", "day", self.today, 2))
+
+    def test_specific_lesson_query_accepts_date_before_pair_number(self):
+        self.assertEqual(_parse_inline_lesson_query("ИС-11 завтра пара 2", self.today),
+                         ("ИС-11", "day", date(2026, 11, 14), 2))
+
+    def test_group_query_accepts_schedule_prefix(self):
+        self.assertEqual(_parse_inline_lesson_query("расписание группы ИС-11 пара 2 завтра", self.today),
+                         ("ИС-11", "day", date(2026, 11, 14), 2))
+
+    def test_teacher_query_accepts_schedule_and_teacher_prefixes(self):
+        self.assertEqual(_inline_teacher_query("расписание Иванова 15.12"), "Иванова 15.12")
+        self.assertEqual(_inline_teacher_query("расписание преподавателя Иванов"), "Иванов")
+        self.assertEqual(_inline_teacher_query("преподаватель Петров"), "Петров")
+        self.assertFalse(_is_explicit_inline_teacher_query("расписание группы ИС-11 завтра"))
+        self.assertFalse(_is_explicit_inline_teacher_query("расписание ИС-11 завтра"))
+        self.assertTrue(_is_explicit_inline_teacher_query("расписание преподавателя Иванов"))
+
     def test_unknown_last_word_is_part_of_group_query(self):
         self.assertEqual(_parse_inline_query("ИС-11 корпус", self.today),
                          ("ИС-11 корпус", "choices", self.today))
@@ -66,6 +93,12 @@ class InlineQueryParsingTests(unittest.TestCase):
         self.assertIn("📍 <b>301</b>", rendered)
         self.assertIn("👥 Группа: ИС-11", rendered)
         self.assertIn("🎓 <b>Группа ИС-11</b>", rendered)
+
+    def test_long_inline_schedule_fallback_keeps_valid_html(self):
+        rendered = _inline_pretty_schedule("<b>Преподаватель</b>\\n" + ("Очень длинная строка " * 400))
+        self.assertLessEqual(len(rendered), 4096)
+        self.assertIn("Текст сокращён", rendered)
+        self.assertTrue(rendered.endswith("</i>"))
 
     def test_inline_teacher_subject_keeps_first_letters_and_department_is_separate(self):
         source = ("🧑‍🏫 <b>Иванов И.И.</b>\n"
