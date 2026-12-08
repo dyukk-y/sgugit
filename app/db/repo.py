@@ -515,12 +515,11 @@ class Repo:
             "AND (subgroup IS NULL OR ? IS NULL OR subgroup = ?)",
             gid, from_day, subgroup, subgroup)
         candidates = [imported["day"]] if imported and imported.get("day") else []
-        lessons = await self.db.fetchall(
-            "SELECT day, kind, subgroup FROM lessons WHERE group_id = ? AND day >= ? ORDER BY day",
-            gid, from_day)
+        end_day = iso(date.fromisoformat(from_day) + timedelta(days=365))
+        lessons = await self.lessons_range(gid, from_day, end_day, subgroup)
         session_kinds = ("экзамен", "зачет", "дифференц", "консультац", "аттестация")
         for lesson in lessons:
-            if subgroup is not None and lesson.get("subgroup") not in (None, subgroup):
+            if lesson.get("cancelled"):
                 continue
             kind = (lesson.get("kind") or "").casefold().replace("ё", "е")
             if any(token in kind for token in session_kinds):
