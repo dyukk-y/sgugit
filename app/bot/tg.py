@@ -304,17 +304,23 @@ async def _send_screen_message(bot: Bot, chat_id: int, scr: Screen,
                              reply_markup=None, reply_parameters=None) -> Message:
     """Отправляет экран в Rich Messages с безопасным HTML-fallback."""
     text = scr.text if scr.html_content else scr.text[:MAX_TEXT]
+    # Не передаём необязательные аргументы со значением None: это сохраняет
+    # совместимость с legacy-адаптерами Bot и тестовыми заглушками.
+    send_kwargs = {}
+    if reply_markup is not None:
+        send_kwargs["reply_markup"] = reply_markup
+    if reply_parameters is not None:
+        send_kwargs["reply_parameters"] = reply_parameters
+
     rich_sender = getattr(bot, "send_rich_message", None)
     if scr.rich and callable(rich_sender):
         try:
             return await rich_sender(
                 chat_id=chat_id, rich_message=InputRichMessage(html=schedule_rich_html(text)),
-                reply_markup=reply_markup, reply_parameters=reply_parameters)
+                **send_kwargs)
         except TelegramAPIError as e:
             log.debug("Rich send недоступен, используем HTML: %s", e)
-    return await bot.send_message(
-        chat_id, text, reply_markup=reply_markup, reply_parameters=reply_parameters,
-        parse_mode="HTML")
+    return await bot.send_message(chat_id, text, parse_mode="HTML", **send_kwargs)
 
 
 async def _edit(app: App, chat_id: int, message_id: int, scr: Screen) -> bool:
