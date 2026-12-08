@@ -10,6 +10,7 @@ from app.bot.tg import (
     _parse_inline_query,
     _parse_inline_lesson_query,
     _inline_teacher_query,
+    _is_explicit_inline_teacher_query,
     _teacher_result_id,
 )
 
@@ -70,6 +71,9 @@ class InlineQueryParsingTests(unittest.TestCase):
         self.assertEqual(_inline_teacher_query("расписание Иванова 15.12"), "Иванова 15.12")
         self.assertEqual(_inline_teacher_query("расписание преподавателя Иванов"), "Иванов")
         self.assertEqual(_inline_teacher_query("преподаватель Петров"), "Петров")
+        self.assertFalse(_is_explicit_inline_teacher_query("расписание группы ИС-11 завтра"))
+        self.assertFalse(_is_explicit_inline_teacher_query("расписание ИС-11 завтра"))
+        self.assertTrue(_is_explicit_inline_teacher_query("расписание преподавателя Иванов"))
 
     def test_unknown_last_word_is_part_of_group_query(self):
         self.assertEqual(_parse_inline_query("ИС-11 корпус", self.today),

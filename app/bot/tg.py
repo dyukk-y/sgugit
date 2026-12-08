@@ -741,6 +741,10 @@ def _parse_inline_lesson_query(raw: str, today: date) -> tuple[str, str, date, i
     return group, mode, selected, lesson_num
 
 
+def _is_explicit_inline_teacher_query(raw: str) -> bool:
+    return bool(re.match(r"^(?:преподаватель|препод|расписание\\s+преподавателя)\\s+", raw.strip(), flags=re.I))
+
+
 def _inline_teacher_query(raw: str) -> str:
     """Удаляет разговорный префикс перед фамилией преподавателя."""
     return re.sub(
@@ -894,7 +898,7 @@ def build_router(app: App) -> Router:
             group_query, mode, selected_day, lesson_num = _parse_inline_lesson_query(raw, today)
 
             teacher_query = _inline_teacher_query(raw)
-            explicit_teacher = teacher_query != raw
+            explicit_teacher = _is_explicit_inline_teacher_query(raw)
             # Коды учебных групп содержат номер (например, ИС-11). Обычную фамилию
             # нельзя отправлять в нечёткий поиск групп: он может перехватить запрос.
             group_like = _looks_like_group_query(group_query)
