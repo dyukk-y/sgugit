@@ -8,8 +8,8 @@ from types import SimpleNamespace as NS
 from app.config import Settings
 
 from aiogram.exceptions import TelegramBadRequest
-from app.bot import logic_admin, tg
-from app.bot.core import Ctx
+from app.bot import logic_admin, logic_find, tg
+from app.bot.core import Ctx, Screen
 from app.db.core import Database
 from app.db.repo import Repo
 from app.db.schema import migrate
@@ -23,16 +23,25 @@ class AvatarBot:
     def __init__(self):
         self.photos = []
         self.messages = []
+        self.deleted = []
 
     async def download(self, file_id, destination):
         self.downloaded_id = file_id
         destination.write(b"fake-avatar-bytes")
 
-    async def send_photo(self, chat_id, photo, caption=None, parse_mode=None):
-        self.photos.append((chat_id, photo, caption, parse_mode))
+    async def send_photo(self, chat_id, photo, caption=None, parse_mode=None, reply_markup=None):
+        self.photos.append((chat_id, photo, caption, parse_mode, reply_markup))
+        return NS(message_id=77)
 
     async def send_message(self, chat_id, text, reply_markup=None, parse_mode=None):
         self.messages.append((chat_id, text, reply_markup))
+        return NS(message_id=78)
+
+    async def edit_message_text(self, *args, **kwargs):
+        raise TelegramBadRequest(None, "Bad Request: message can't be edited")
+
+    async def delete_message(self, chat_id, message_id):
+        self.deleted.append((chat_id, message_id))
 
 
 class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
@@ -41,7 +50,7 @@ class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
         await tg._send_chat_photo(bot, 123, "avatar-file-id", "🏘 Тест")
         self.assertEqual(bot.downloaded_id, "avatar-file-id")
         self.assertEqual(len(bot.photos), 1)
-        chat_id, uploaded, caption, parse_mode = bot.photos[0]
+        chat_id, uploaded, caption, parse_mode, _markup = bot.photos[0]
         self.assertEqual(chat_id, 123)
         self.assertEqual(uploaded.filename, "group-avatar.jpg")
         self.assertEqual(caption, "🏘 Тест")
@@ -69,6 +78,115 @@ class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("заменить вложение", bot.messages[0][1].lower())
         buttons = bot.messages[0][2].inline_keyboard
         self.assertEqual(buttons[0][0].callback_data, "h:editfield:42:media")
+
+    async def test_teacher_photo_url_is_persisted_and_survives_directory_replacement(self):
+        db = Database("sqlite:///:memory:")
+        await db.connect()
+        await migrate(db)
+        repo = Repo(db)
+        staff = [{"name": "Иванов Иван Иванович", "unit": "Кафедра X",
+                  "url": "https://sgugit.ru/teachers/ivanov/", "position": "Доцент"}]
+        await repo.replace_directory(staff, [])
+        await repo.update_staff_positions([{
+            **staff[0], "photo_url": "https://sgugit.ru/upload/ivanov.jpg"
+        }])
+        await repo.replace_directory(staff, [])
+        found = await repo.find_staff("иванов", "ии")
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["photo_url"], "https://sgugit.ru/upload/ivanov.jpg")
+        await db.close()
+
+    async def test_teacher_lookup_screen_uses_saved_official_photo(self):
+        db = Database("sqlite:///:memory:")
+        await db.connect()
+        await migrate(db)
+        repo = Repo(db)
+        await repo.replace_directory([{
+            "name": "Иванов Иван Иванович",
+            "url": "https://sgugit.ru/sveden/employees/ivanov/",
+            "photo_url": "https://sgugit.ru/upload/ivanov.jpg",
+            "unit": "Кафедра математики",
+            "position": "Доцент",
+        }], [])
+        ctx = Ctx(repo, CFG, {"id": 99, "role": "student", "group_id": None})
+        screen = await logic_find.teacher_answer(ctx, "Иванов")
+        self.assertEqual(screen.photo_url, "https://sgugit.ru/upload/ivanov.jpg")
+        await db.close()
+
+    async def test_teacher_photo_url_is_persisted_in_directory(self):
+        db = Database("sqlite:///:memory:")
+        await db.connect()
+        await migrate(db)
+        repo = Repo(db)
+        await repo.replace_directory([{
+            "name": "Иванов Иван Иванович",
+            "url": "https://sgugit.ru/sveden/employees/ivanov/",
+            "photo_url": "https://sgugit.ru/upload/ivanov.jpg",
+            "unit": "Кафедра математики",
+            "position": "Доцент",
+        }], [])
+        rows = await repo.find_staff("Иванов")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["photo_url"], "https://sgugit.ru/upload/ivanov.jpg")
+        await repo.update_staff_positions([{
+            "name": "Иванов Иван Иванович", "position": "Профессор",
+            "url": "https://sgugit.ru/sveden/employees/ivanov/", "photo_url": "",
+        }])
+        rows = await repo.find_staff("Иванов")
+        self.assertEqual(rows[0]["photo_url"], "https://sgugit.ru/upload/ivanov.jpg")
+        await db.close()
+
+    async def test_teacher_photo_is_sent_with_card_caption_and_keyboard(self):
+        bot = AvatarBot()
+        app = NS(bot=bot, anchors={}, photo_anchors={})
+        screen = Screen("<b>Иванов Иван Иванович</b>\\nДоцент\\nМатематика · 10:00",
+                        photo_url="https://sgugit.ru/upload/teacher.jpg")
+        await tg.render(app, 123, NS(screen=screen, new_message=False))
+        self.assertEqual(len(bot.photos), 1)
+        self.assertEqual(bot.photos[0][0], 123)
+        self.assertEqual(bot.photos[0][1], "https://sgugit.ru/upload/teacher.jpg")
+        self.assertIn("Иванов Иван Иванович", bot.photos[0][2])
+        self.assertEqual(bot.photos[0][3], "HTML")
+        self.assertEqual(app.anchors[123], 77)
+        self.assertEqual(bot.messages, [])
+
+    async def test_long_teacher_photo_card_keeps_full_text_and_cleans_up_photo_on_navigation(self):
+        bot = AvatarBot()
+        app = NS(bot=bot, anchors={}, photo_anchors={})
+        screen = Screen("<b>Иванов</b> " + ("Описание " * 150), rich=False,
+                        photo_url="https://sgugit.ru/upload/teacher.jpg")
+        await tg.render(app, 123, NS(screen=screen, new_message=False))
+        self.assertEqual(len(bot.photos), 1)
+        self.assertEqual(len(bot.messages), 1)
+        self.assertIn("Описание", bot.messages[0][1])
+        photo_id = app.photo_anchors[123]
+        self.assertNotEqual(app.anchors[123], photo_id)
+
+        next_screen = Screen("Следующий экран", rich=False)
+        await tg.render(app, 123, NS(screen=next_screen, new_message=False))
+        self.assertNotIn(123, app.photo_anchors)
+        self.assertIn((123, photo_id), bot.deleted)
+
+    async def test_teacher_photo_failure_falls_back_to_complete_text_card(self):
+        bot = AvatarBot()
+        async def reject_photo(*args, **kwargs):
+            raise TelegramBadRequest(None, "Bad Request: wrong file identifier")
+        bot.send_photo = reject_photo
+        app = NS(bot=bot, anchors={}, photo_anchors={})
+        screen = Screen("<b>Иванов Иван Иванович</b>", rich=False,
+                        photo_url="https://sgugit.ru/upload/missing.jpg")
+        await tg.render(app, 123, NS(screen=screen, new_message=False))
+        self.assertEqual(bot.photos, [])
+        self.assertEqual(bot.messages[0][1], "<b>Иванов Иван Иванович</b>")
+        self.assertEqual(app.anchors[123], 78)
+
+    async def test_teacher_photo_rejects_non_official_url_and_keeps_card(self):
+        bot = AvatarBot()
+        app = NS(bot=bot, anchors={}, photo_anchors={})
+        screen = Screen("Teacher card", rich=False, photo_url="https://example.com/photo.jpg")
+        await tg.render(app, 123, NS(screen=screen, new_message=False))
+        self.assertEqual(bot.photos, [])
+        self.assertEqual(bot.messages[0][1], "Teacher card")
 
     async def test_group_avatar_is_available_only_through_admin_group_card(self):
         db = Database("sqlite:///:memory:")

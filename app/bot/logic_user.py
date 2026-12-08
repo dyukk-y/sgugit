@@ -365,8 +365,16 @@ async def session_screen(ctx: Ctx) -> Screen:
 
     group, rows = await _session_rows(ctx)
     enabled = bool(ctx.user.get("session_notify", 0))
+    raw_lead_days = str(ctx.user.get("session_notify_days", "3,1") or "3,1")
+    lead_days = {int(value) for value in raw_lead_days.split(",") if value in ("0", "1", "3", "7")}
+    if not lead_days:
+        lead_days = {1, 3}
+    lead_labels = {0: "в день события", 1: "за 1 день", 3: "за 3 дня", 7: "за 7 дней"}
+    lead_values = [lead_labels[value] for value in (0, 1, 3, 7) if value in lead_days]
+    lead_label = ", ".join(lead_values[:-1]) + (" и " if len(lead_values) > 1 else "") + lead_values[-1]
     lines = _session_header(group, ctx.user.get("subgroup"), enabled)
-    lines.extend(["", "Выберите дату, чтобы посмотреть зачёты, экзамены и консультации."])
+    lines.extend([f"⏰ Сроки напоминаний: <b>{lead_label}</b>", "",
+                  "Выберите дату, чтобы посмотреть зачёты, экзамены и консультации."])
     kb: Kb = []
     if rows:
         by_day: dict[str, int] = {}
@@ -384,6 +392,10 @@ async def session_screen(ctx: Ctx) -> Screen:
                       "Когда расписание появится, даты отобразятся здесь."])
     notify_label = "🔕 Выключить напоминания" if enabled else "🔔 Включить напоминания"
     kb.extend([
+        [Btn(("✅ " if 0 in lead_days else "") + "В день", "me:session:lead:0"),
+         Btn(("✅ " if 1 in lead_days else "") + "За 1 день", "me:session:lead:1")],
+        [Btn(("✅ " if 3 in lead_days else "") + "За 3 дня", "me:session:lead:3"),
+         Btn(("✅ " if 7 in lead_days else "") + "За 7 дней", "me:session:lead:7")],
         [Btn(notify_label, "me:session:notify")],
         [Btn("🔄 Обновить", "me:session:refresh")],
         [Btn("👤 Профиль", "me:prof"), Btn("🏠 Меню", "m:home")],
@@ -502,6 +514,23 @@ async def on_cb_me(ctx: Ctx, parts: list[str]) -> Out:
             ctx.user.update(await repo.get_user(ctx.uid) or {})
             return Out(screen=await session_screen(ctx),
                        toast="Напоминания о сессии включены" if enabled else "Напоминания о сессии выключены")
+        if action == "lead" and len(parts) > 2 and parts[2] in ("0", "1", "3", "7"):
+            days = int(parts[2])
+            raw = str(ctx.user.get("session_notify_days", "3,1") or "3,1")
+            selected = {int(value) for value in raw.split(",") if value in ("0", "1", "3", "7")}
+            if days in selected:
+                selected.remove(days)
+            else:
+                selected.add(days)
+            if not selected:
+                return Out(toast="Оставьте хотя бы один срок напоминания", alert=True)
+            saved = ",".join(str(value) for value in (0, 1, 3, 7) if value in selected)
+            await repo.update_user(ctx.uid, session_notify_days=saved)
+            ctx.user.update(await repo.get_user(ctx.uid) or {})
+            labels = {0: "в день события", 1: "за 1 день", 3: "за 3 дня", 7: "за 7 дней"}
+            label_values = [labels[value] for value in (0, 1, 3, 7) if value in selected]
+            label = ", ".join(label_values[:-1]) + (" и " if len(label_values) > 1 else "") + label_values[-1]
+            return Out(screen=await session_screen(ctx), toast=f"Сроки напоминаний: {label}")
         if action == "day" and len(parts) > 2:
             return Out(screen=await session_day_screen(ctx, parts[2]))
         if action == "all":

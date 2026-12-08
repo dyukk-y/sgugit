@@ -107,6 +107,36 @@ class SessionNavigation(unittest.TestCase):
             await db.close()
         asyncio.run(go())
 
+    def test_session_reminder_lead_time_can_be_changed(self):
+        async def go():
+            db = Database("sqlite:///:memory:")
+            await db.connect()
+            await migrate(db)
+            repo = Repo(db)
+            await repo.ensure_user(504)
+            group = await repo.get_or_create_group("ИС-11")
+            await repo.update_user(504, group_id=group["id"])
+            user = await repo.get_user(504)
+            cfg = Settings("x", 1, "sqlite:///:memory:", "Asia/Novosibirsk",
+                           "https://sgugit.ru/raspisanie", 30, "/tmp/bk", "INFO")
+            ctx = Ctx(repo, cfg, user, datetime(2026, 10, 11, 12, 0, tzinfo=tu.tz()))
+
+            screen = await session_screen(ctx)
+            self.assertIn("за 3 дня", screen.text)
+            buttons = [button.data for row in screen.kb for button in row]
+            self.assertIn("me:session:lead:0", buttons)
+            self.assertIn("me:session:lead:1", buttons)
+            self.assertIn("me:session:lead:3", buttons)
+            self.assertIn("me:session:lead:7", buttons)
+
+            result = await on_cb_me(ctx, ["session", "lead", "7"])
+            self.assertEqual(result.toast, "Сроки напоминаний: за 1 день, за 3 дня и за 7 дней")
+            self.assertEqual((await repo.get_user(504))["session_notify_days"], "1,3,7")
+            self.assertIn("за 7 дней", result.screen.text)
+            await db.close()
+
+        asyncio.run(go())
+
     def test_invalid_or_empty_session_date_returns_home(self):
         async def go():
             db = Database("sqlite:///:memory:")

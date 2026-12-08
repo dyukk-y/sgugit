@@ -251,6 +251,7 @@ class App:
     username: str
     questions: Any = None
     anchors: dict[int, int] = field(default_factory=dict)
+    photo_anchors: dict[int, int] = field(default_factory=dict)
     locks: dict[int, asyncio.Lock] = field(default_factory=lambda: defaultdict(asyncio.Lock))
     last_group_answer: dict[tuple[int, str], float] = field(default_factory=dict)
     tasks: set = field(default_factory=set)
@@ -295,18 +296,63 @@ async def _edit(app: App, chat_id: int, message_id: int, scr: Screen) -> bool:
 
 
 async def render(app: App, chat_id: int, out: Out, source: Message | None = None) -> None:
-    """Показывает экран: правит существующее сообщение бота, а не засоряет чат новыми."""
+    """Показывает экран; фото преподавателя остаётся частью карточки и корректно удаляется при навигации."""
     scr = out.screen
     if scr is None:
         return
+    if not hasattr(app, "photo_anchors"):
+        app.photo_anchors = {}
+    old = app.anchors.get(chat_id)
+    old_photo = app.photo_anchors.get(chat_id)
     target = None
-    if not out.new_message:
-        target = source.message_id if source is not None else app.anchors.get(chat_id)
+    if not out.new_message and not scr.photo_url:
+        target = source.message_id if source is not None else old
     if target is not None and await _edit(app, chat_id, target, scr):
         app.anchors[chat_id] = target
+        if old_photo is not None:
+            try:
+                await app.bot.delete_message(chat_id, old_photo)
+            except TelegramAPIError:
+                pass
+            app.photo_anchors.pop(chat_id, None)
         return
-    old = app.anchors.get(chat_id)
+
     text = scr.text if scr.html_content else scr.text[:MAX_TEXT]
+    if scr.photo_url and (
+            scr.photo_url.startswith("https://sgugit.ru/") or
+            scr.photo_url.startswith("https://www.sgugit.ru/")):
+        photo_msg = None
+        try:
+            if len(text) <= 1024:
+                photo_msg = await app.bot.send_photo(
+                    chat_id, scr.photo_url, caption=text,
+                    reply_markup=to_markup(scr.kb), parse_mode="HTML")
+                app.anchors[chat_id] = photo_msg.message_id
+                app.photo_anchors[chat_id] = photo_msg.message_id
+            else:
+                # Полная карточка остаётся отдельным редактируемым текстовым сообщением.
+                short_caption = "🧑‍🏫 Фото преподавателя"
+                photo_msg = await app.bot.send_photo(chat_id, scr.photo_url, caption=short_caption)
+                msg = await app.bot.send_message(
+                    chat_id, text, reply_markup=to_markup(scr.kb), parse_mode="HTML")
+                app.anchors[chat_id] = msg.message_id
+                app.photo_anchors[chat_id] = photo_msg.message_id
+            for stale in {old, old_photo, source.message_id if source is not None else None} - {
+                    None, app.anchors[chat_id], app.photo_anchors[chat_id]}:
+                try:
+                    await app.bot.delete_message(chat_id, stale)
+                except TelegramAPIError:
+                    pass
+            return
+        except TelegramAPIError as exc:
+            # Недоступное фото не должно мешать отправке полной текстовой карточки.
+            if photo_msg is not None:
+                try:
+                    await app.bot.delete_message(chat_id, photo_msg.message_id)
+                except TelegramAPIError:
+                    pass
+            log.warning("Не удалось отправить фото преподавателя %s: %s", chat_id, exc)
+
     try:
         if scr.rich:
             try:
@@ -323,7 +369,8 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
             log.exception("Не удалось разобрать HTML экрана для чата %s", chat_id)
         raise
     app.anchors[chat_id] = msg.message_id
-    for stale in {old, source.message_id if source is not None else None} - {None, msg.message_id}:
+    app.photo_anchors.pop(chat_id, None)
+    for stale in {old, old_photo, source.message_id if source is not None else None} - {None, msg.message_id}:
         try:
             await app.bot.delete_message(chat_id, stale)
         except TelegramAPIError:

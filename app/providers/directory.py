@@ -125,6 +125,71 @@ def parse_teacher_page(html: str, page_url: str) -> tuple[str, str]:
     return "", ""
 
 
+def parse_teacher_photo(html: str, page_url: str) -> str:
+    """Извлекает фото из персональной карточки; возвращает только HTTPS URL сайта СГУГиТ."""
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(html, "lxml")
+
+    def safe_url(raw: str) -> str:
+        if not raw:
+            return ""
+        candidate = urljoin(page_url, raw.strip())
+        parsed = urlparse(candidate)
+        if parsed.scheme == "https" and parsed.hostname in {"sgugit.ru", "www.sgugit.ru"}:
+            return candidate
+        return ""
+
+    heading = next((node for node in soup.find_all(["h1", "h2"])
+                    if _clean(node.get_text(" ", strip=True), 120)), None)
+    scopes = []
+    node = heading
+    for _ in range(5):
+        if node is None:
+            break
+        scopes.append(node)
+        node = node.parent
+
+    candidates: list[tuple[int, str]] = []
+    seen: set[str] = set()
+    for depth, scope in enumerate(scopes):
+        for img in scope.find_all("img"):
+            raw = img.get("data-src") or img.get("data-original") or img.get("src") or ""
+            if not raw and img.get("srcset"):
+                raw = str(img.get("srcset")).split(",")[0].strip().split(" ")[0]
+            url = safe_url(str(raw))
+            if not url or url in seen:
+                continue
+            seen.add(url)
+            descriptor = " ".join([
+                str(img.get("alt") or ""),
+                str(img.get("class") or ""),
+                str(img.get("id") or ""),
+                url,
+            ]).casefold()
+            if any(word in descriptor for word in ("logo", "логотип", "banner", "икон", "icon", "sprite", "qr")):
+                continue
+            width = int(img.get("width") or 0) if str(img.get("width") or "").isdigit() else 0
+            height = int(img.get("height") or 0) if str(img.get("height") or "").isdigit() else 0
+            if (width and width < 80) or (height and height < 80):
+                continue
+            score = 100 - depth * 12
+            if any(word in descriptor for word in ("photo", "foto", "фото", "avatar", "teacher", "employee", "сотруд")):
+                score += 30
+            if width >= 160 or height >= 160:
+                score += 10
+            candidates.append((score, url))
+
+    if candidates:
+        return max(candidates, key=lambda item: item[0])[1]
+
+    # Open Graph — резервный источник, только если он ведёт на официальный домен.
+    og = soup.find("meta", attrs={"property": "og:image"})
+    if og and og.get("content"):
+        return safe_url(str(og["content"]))
+    return ""
+
+
 def parse_teacher_position(html: str) -> str:
     """Извлекает должность из карточки сотрудника; не подменяет её учёной степенью."""
     from bs4 import BeautifulSoup
@@ -375,6 +440,7 @@ async def crawl_official_staff(url: str = OFFICIAL_STAFF_URL) -> tuple[list[dict
                         page.raise_for_status()
                     unit, unit_url = parse_teacher_page(page.text, profile)
                     item["unit"], item["unit_url"] = unit, unit_url
+                    item["photo_url"] = parse_teacher_photo(page.text, profile)
                 except Exception as exc:  # noqa: BLE001
                     log.warning("Карточка преподавателя %s не прочитана: %s", item.get("name"), exc)
             return item

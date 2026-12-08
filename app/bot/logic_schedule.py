@@ -267,7 +267,7 @@ HELP_TEXT = (
     "В «Настройки → Уведомления» можно включить или выключить все уведомления, вечернюю сводку на завтра, "
     "напоминание перед парой и сообщения об изменениях расписания. Выберите время сводки; "
     "интервал напоминания можно выбрать кнопкой или ввести числом от 1 до 180 минут. "
-    "Личные настройки не меняют настройки группового чата.\n\n"
+    "Личные настройки не меняют настройки группового чата. В разделе «Профиль → Моя сессия» можно выбрать напоминание в день события или за 1, 3 либо 7 дней.\n\n"
     "<b>3. Групповой чат</b>\n"
     "Добавьте бота в чат через кнопку «Добавить в группу» в главном меню. В настройках чата можно привязать "
     "учебную группу, включить вечернюю сводку, уведомления об изменениях и умные ответы. "
@@ -425,6 +425,64 @@ async def answer_intent(ctx: Ctx, intent: Intent, gid: int, subgroup: int | None
     if name == "next":
         return Screen(await next_lesson_text(ctx, gid, subgroup),
                       [[Btn("📅 Сегодня", "s:d:today")]] if allow_kb else None, rich=True)
+
+    if name == "last_subject":
+        if not intent.subject:
+            return Screen("Уточните название предмета, например: «последняя пара по математике».")
+        start_day = ctx.today - timedelta(days=365)
+        session_start = await repo.session_start_day(gid, tu.iso(ctx.today), subgroup)
+        # Если даты сессии опубликованы, ищем самое позднее занятие до первого события сессии.
+        # Без дат сессии не предполагаем будущее: показываем последнее занятие, которое уже прошло.
+        end_day = (tu.parse_iso(session_start) - timedelta(days=1)) if session_start else ctx.today
+        if end_day < start_day:
+            return Screen("Начало сессии уже прошло или в расписании нет занятий перед ней.")
+        rows = await repo.lessons_range(gid, tu.iso(start_day), tu.iso(end_day), subgroup)
+        matches = [lesson for lesson in rows
+                   if lesson["subject"].casefold() == intent.subject.casefold()
+                   and not lesson.get("cancelled")]
+        if session_start is None:
+            # Without a published session date, "last" means a lesson that has
+            # actually finished, not a later lesson today that is still upcoming.
+            now_min = ctx.now.hour * 60 + ctx.now.minute
+            matches = [
+                lesson for lesson in matches
+                if lesson["day"] < tu.iso(ctx.today)
+                or (lesson["day"] == tu.iso(ctx.today)
+                    and (tu.hhmm_to_min(lesson.get("end_t", "")) or 0) <= now_min)
+            ]
+        if intent.lesson_kind and intent.lesson_kind != "пара":
+            stems = {
+                "лекция": ("лекц",),
+                "практика": ("практ",),
+                "семинар": ("семинар",),
+                "лабораторная": ("лаборатор", "лаб"),
+                "контрольная": ("контрольн",),
+                "коллоквиум": ("коллоквиум",),
+                "консультация": ("консультац",),
+            }.get(intent.lesson_kind, ())
+            matches = [lesson for lesson in matches
+                       if any(stem in (lesson.get("kind") or "").casefold().replace("ё", "е")
+                              for stem in stems)]
+        title_by_kind = {
+            "пара": "Последняя пара", "лекция": "Последняя лекция",
+            "практика": "Последняя практика", "семинар": "Последний семинар",
+            "лабораторная": "Последняя лабораторная", "контрольная": "Последняя контрольная",
+            "коллоквиум": "Последний коллоквиум", "консультация": "Последняя консультация",
+        }
+        title = title_by_kind.get(intent.lesson_kind, "Последнее занятие")
+        if not matches:
+            suffix = (f" до начала сессии ({tu.fmt_date(tu.parse_iso(session_start))})"
+                      if session_start else " среди уже прошедших занятий")
+            return Screen(f"{title} по предмету «{fm.esc(intent.subject)}»{suffix} не найдено.")
+        lesson = max(matches, key=lambda item: (item["day"], item.get("start_t") or "", item.get("num") or 0))
+        day = tu.parse_iso(lesson["day"])
+        session_note = (f"\n🎓 <i>До начала сессии · старт {tu.fmt_date(tu.parse_iso(session_start))}</i>"
+                        if session_start else "")
+        return Screen(
+            f"<b>{title} по предмету «{fm.esc(intent.subject)}»</b>\n"
+            f"📅 <b>{tu.DAYS_FULL[day.weekday()]}, {tu.fmt_date(day)}</b>{session_note}\n"
+            + "\n".join(fm._lesson_compact_lines(lesson)),
+            _lesson_kb(day) if allow_kb else None, rich=True)
 
     if name == "when_subject":
         subj = intent.subject

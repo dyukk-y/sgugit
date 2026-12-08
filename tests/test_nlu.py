@@ -74,6 +74,22 @@ class T(unittest.TestCase):
         self.check("когда физра", "when_subject", subject="Физическая культура")
         self.check("какая завтра 3 пара", "day", num=3)
 
+    def test_last_lesson_by_subject_and_type(self):
+        cases = [
+            ("последняя пара по математике", "пара"),
+            ("последняя лекция по истории", "лекция"),
+            ("последняя практика по информатике", "практика"),
+            ("последний семинар по геодезии", "семинар"),
+            ("последняя лабораторная по физике", "лабораторная"),
+            ("последняя контрольная по математике", "контрольная"),
+            ("последняя консультация по физике", "консультация"),
+        ]
+        for text, kind in cases:
+            intent = detect_intent(text, TODAY, CAT)
+            self.assertIsNotNone(intent, text)
+            self.assertEqual(intent.name, "last_subject", text)
+            self.assertEqual(intent.lesson_kind, kind, text)
+
     def test_unknown(self):
         for s in ["", "асдф", "как дела у тебя", "я люблю котиков", "ок"]:
             self.assertIsNone(detect_intent(s, TODAY, CAT), s)

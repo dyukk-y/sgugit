@@ -36,7 +36,7 @@ DEFAULT_SETTINGS = {
 }
 
 USER_COLS = {"username", "tg_name", "group_id", "fio", "fio_status", "role", "admin_perms", "head_blocked", "hw_blocked", "banned",
-             "bot_blocked", "subgroup", "n_enabled", "fio_submitted_at", "private_started", "n_evening", "n_evening_time", "n_before", "n_changes", "session_notify", "last_seen"}
+             "bot_blocked", "subgroup", "n_enabled", "fio_submitted_at", "private_started", "n_evening", "n_evening_time", "n_before", "n_changes", "session_notify", "session_notify_days", "last_seen"}
 CHAT_COLS = {"title", "group_id", "smart_mode", "autodelete_min", "evening_on", "evening_time", "added_by", "active",
              "wait_min", "changes_on", "pin_on", "notifications_on", "cleanup_on", "private_questions"}
 
@@ -507,6 +507,24 @@ class Repo:
             "SELECT id, day, start_t, end_t, subject, teacher, room, kind, subgroup, source "
             "FROM session_events WHERE group_id = ? AND day >= ? ORDER BY day, COALESCE(start_t, ''), subject LIMIT ?",
             gid, from_day, limit)
+
+    async def session_start_day(self, gid: int, from_day: str, subgroup: int | None = None) -> str | None:
+        """Первая дата зачёта/экзамена в предстоящей сессии по расписанию и импорту."""
+        imported = await self.db.fetchone(
+            "SELECT MIN(day) AS day FROM session_events WHERE group_id = ? AND day >= ? "
+            "AND (subgroup IS NULL OR ? IS NULL OR subgroup = ?)",
+            gid, from_day, subgroup, subgroup)
+        candidates = [imported["day"]] if imported and imported.get("day") else []
+        end_day = iso(date.fromisoformat(from_day) + timedelta(days=365))
+        lessons = await self.lessons_range(gid, from_day, end_day, subgroup)
+        session_kinds = ("экзамен", "зачет", "дифференц", "консультац", "аттестация")
+        for lesson in lessons:
+            if lesson.get("cancelled"):
+                continue
+            kind = (lesson.get("kind") or "").casefold().replace("ё", "е")
+            if any(token in kind for token in session_kinds):
+                candidates.append(lesson["day"])
+        return min(candidates) if candidates else None
 
     async def next_lessons(self, gid: int, from_day: str, days: int = 21, subgroup: int | None = None) -> list[dict]:
         d2 = iso(date.fromisoformat(from_day) + timedelta(days=days))
@@ -1140,6 +1158,11 @@ class Repo:
         """Полностью заменяет справочник (staff: name, unit, url, position; units: name, room, url)."""
         now = now_ts()
         async with self.db.tx() as t:
+            existing = await t.fetchall("SELECT name, photo_url FROM staff")
+            existing_photos = {
+                " ".join((row["name"] or "").casefold().replace("ё", "е").split()): row.get("photo_url") or ""
+                for row in existing if row.get("photo_url")
+            }
             await t.execute("DELETE FROM staff")
             await t.execute("DELETE FROM units")
             seen: set[str] = set()
@@ -1154,9 +1177,12 @@ class Repo:
             for s_ in staff:
                 surname, initials = name_parts(s_["name"])
                 if surname:
-                    rows.append((" ".join(s_["name"].split()), surname, initials, s_.get("unit", ""), s_.get("url", ""), s_.get("position", ""), now))
+                    normalized_name = " ".join(s_["name"].casefold().replace("ё", "е").split())
+                    photo_url = s_.get("photo_url") or existing_photos.get(normalized_name, "")
+                    rows.append((" ".join(s_["name"].split()), surname, initials, s_.get("unit", ""),
+                                 s_.get("url", ""), s_.get("position", ""), photo_url, now))
             if rows:
-                await t.executemany("INSERT INTO staff (name, surname, initials, unit, url, position, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
+                await t.executemany("INSERT INTO staff (name, surname, initials, unit, url, position, photo_url, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
         self._known = None
 
     async def update_staff_positions(self, staff: list[dict]) -> int:
@@ -1183,16 +1209,19 @@ class Repo:
                         await t.execute(
                             "UPDATE staff SET position = ?, "
                             "unit = CASE WHEN ? <> '' THEN ? ELSE unit END, "
-                            "url = CASE WHEN ? <> '' THEN ? ELSE url END, updated_at = ? WHERE id = ?",
-                            (position, unit_name, unit_name, profile_url, profile_url, now, staff_id))
+                            "url = CASE WHEN ? <> '' THEN ? ELSE url END, "
+                            "photo_url = CASE WHEN ? <> '' THEN ? ELSE photo_url END, updated_at = ? WHERE id = ?",
+                            (position, unit_name, unit_name, profile_url, profile_url,
+                             item.get("photo_url") or "", item.get("photo_url") or "", now, staff_id))
                 else:
                     surname, initials = name_parts(name)
                     if not surname:
                         continue
                     await t.execute(
-                        "INSERT INTO staff (name, surname, initials, unit, url, position, updated_at) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                        (name, surname, initials, unit_name, profile_url, position, now),
+                        "INSERT INTO staff (name, surname, initials, unit, url, position, photo_url, updated_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        (name, surname, initials, unit_name, profile_url, position,
+                         item.get("photo_url") or "", now),
                     )
                     by_name[key] = []
                 changed += 1
