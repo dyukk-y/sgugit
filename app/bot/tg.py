@@ -251,6 +251,7 @@ class App:
     username: str
     questions: Any = None
     anchors: dict[int, int] = field(default_factory=dict)
+    photo_anchors: dict[int, int] = field(default_factory=dict)
     locks: dict[int, asyncio.Lock] = field(default_factory=lambda: defaultdict(asyncio.Lock))
     last_group_answer: dict[tuple[int, str], float] = field(default_factory=dict)
     tasks: set = field(default_factory=set)
@@ -295,22 +296,26 @@ async def _edit(app: App, chat_id: int, message_id: int, scr: Screen) -> bool:
 
 
 async def render(app: App, chat_id: int, out: Out, source: Message | None = None) -> None:
-    """Показывает экран: правит существующее сообщение бота, а не засоряет чат новыми."""
+    """Показывает экран; фото преподавателя остаётся частью карточки и корректно удаляется при навигации."""
     scr = out.screen
     if scr is None:
         return
+    old = app.anchors.get(chat_id)
+    old_photo = app.photo_anchors.get(chat_id)
     target = None
     if not out.new_message and not scr.photo_url:
-        target = source.message_id if source is not None else app.anchors.get(chat_id)
+        target = source.message_id if source is not None else old
     if target is not None and await _edit(app, chat_id, target, scr):
         app.anchors[chat_id] = target
+        if old_photo is not None:
+            try:
+                await app.bot.delete_message(chat_id, old_photo)
+            except TelegramAPIError:
+                pass
+            app.photo_anchors.pop(chat_id, None)
         return
-    old = app.anchors.get(chat_id)
-    text = scr.text if scr.html_content else scr.text[:MAX_TEXT]
 
-    # Telegram photo captions are limited to 1024 characters. Keep the complete
-    # card as the caption when possible; for unusually long cards send a concise
-    # photo caption and the full formatted card immediately afterwards.
+    text = scr.text if scr.html_content else scr.text[:MAX_TEXT]
     if scr.photo_url and (
             scr.photo_url.startswith("https://sgugit.ru/") or
             scr.photo_url.startswith("https://www.sgugit.ru/")):
@@ -320,26 +325,24 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
                     chat_id, scr.photo_url, caption=text,
                     reply_markup=to_markup(scr.kb), parse_mode="HTML")
                 app.anchors[chat_id] = photo_msg.message_id
-                for stale in {old, source.message_id if source is not None else None} - {None, photo_msg.message_id}:
-                    try:
-                        await app.bot.delete_message(chat_id, stale)
-                    except TelegramAPIError:
-                        pass
-                return
-            short_caption = re.sub(r"<[^>]*>", "", text)[:1021].rstrip() + "…"
-            photo_msg = await app.bot.send_photo(
-                chat_id, scr.photo_url, caption=short_caption,
-                reply_markup=to_markup(scr.kb))
-            app.anchors[chat_id] = photo_msg.message_id
-            await app.bot.send_message(chat_id, text, parse_mode="HTML")
-            for stale in {old, source.message_id if source is not None else None} - {None, photo_msg.message_id}:
+                app.photo_anchors[chat_id] = photo_msg.message_id
+            else:
+                # Полная карточка остаётся отдельным редактируемым текстовым сообщением.
+                short_caption = "🧑‍🏫 Фото преподавателя"
+                photo_msg = await app.bot.send_photo(chat_id, scr.photo_url, caption=short_caption)
+                msg = await app.bot.send_message(
+                    chat_id, text, reply_markup=to_markup(scr.kb), parse_mode="HTML")
+                app.anchors[chat_id] = msg.message_id
+                app.photo_anchors[chat_id] = photo_msg.message_id
+            for stale in {old, old_photo, source.message_id if source is not None else None} - {
+                    None, app.anchors[chat_id], app.photo_anchors[chat_id]}:
                 try:
                     await app.bot.delete_message(chat_id, stale)
                 except TelegramAPIError:
                     pass
             return
         except TelegramAPIError as exc:
-            # An unavailable or unsupported portrait must never hide the teacher card.
+            # Недоступное фото не должно мешать отправке полной текстовой карточки.
             log.warning("Не удалось отправить фото преподавателя %s: %s", chat_id, exc)
 
     try:
@@ -358,7 +361,8 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
             log.exception("Не удалось разобрать HTML экрана для чата %s", chat_id)
         raise
     app.anchors[chat_id] = msg.message_id
-    for stale in {old, source.message_id if source is not None else None} - {None, msg.message_id}:
+    app.photo_anchors.pop(chat_id, None)
+    for stale in {old, old_photo, source.message_id if source is not None else None} - {None, msg.message_id}:
         try:
             await app.bot.delete_message(chat_id, stale)
         except TelegramAPIError:
@@ -408,16 +412,6 @@ async def _homework_media_problem(app: App, chat_id: int, homework_id: int | Non
 
 
 async def deliver_side_effects(app: App, chat_id: int, out: Out) -> None:
-    # Экран преподавателя уже отправлен; фото идёт отдельным сообщением сразу следом.
-    # При недоступной картинке карточка остаётся доступна как обычный текст.
-    photo_url = getattr(out.screen, "photo_url", None) if out.screen else None
-    if isinstance(photo_url, str) and (
-            photo_url.startswith("https://sgugit.ru/") or
-            photo_url.startswith("https://www.sgugit.ru/")):
-        try:
-            await app.bot.send_photo(chat_id, photo_url)
-        except TelegramAPIError as exc:
-            log.warning("Не удалось отправить фото преподавателя %s: %s", photo_url, exc)
     for uid, scr in out.notify:
         await app.sender.enqueue(uid, scr)
     for uid, scr, delay in out.notify_timed:
