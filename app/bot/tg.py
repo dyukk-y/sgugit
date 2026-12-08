@@ -433,7 +433,8 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
             if not content_type.startswith("image/") or not payload or len(payload) > MAX_UPLOAD:
                 raise ValueError("официальная страница не вернула допустимое изображение")
             branded_payload = _brand_teacher_photo(payload)
-            photo = BufferedInputFile(branded_payload, filename="teacher-photo.png")
+            photo_name = "teacher-photo.jpg" if branded_payload.startswith(b"\\xff\\xd8") else "teacher-photo.png"
+            photo = BufferedInputFile(branded_payload, filename=photo_name)
             if len(text) <= 1024:
                 photo_msg = await app.bot.send_photo(
                     chat_id, photo, caption=text,
