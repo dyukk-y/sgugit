@@ -322,7 +322,7 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
     old = app.anchors.get(chat_id)
     old_photo = app.photo_anchors.get(chat_id)
     target = None
-    if not out.new_message and not scr.photo_url:
+    if not out.new_message and not (scr.photo_url or scr.photo_path):
         target = source.message_id if source is not None else old
     if target is not None and await _edit(app, chat_id, target, scr):
         app.anchors[chat_id] = target
@@ -335,6 +335,43 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
         return
 
     text = scr.text if scr.html_content else scr.text[:MAX_TEXT]
+    if scr.photo_path:
+        photo_msg = None
+        try:
+            with open(scr.photo_path, "rb") as photo_file:
+                payload = photo_file.read(MAX_UPLOAD + 1)
+            if not payload or len(payload) > MAX_UPLOAD:
+                raise ValueError("локальный портрет пустой или превышает лимит Telegram")
+            filename = scr.photo_path.rsplit("/", 1)[-1]
+            photo = BufferedInputFile(payload, filename=filename)
+            if len(text) <= 1024:
+                photo_msg = await app.bot.send_photo(
+                    chat_id, photo, caption=text,
+                    reply_markup=to_markup(scr.kb), parse_mode="HTML")
+                app.anchors[chat_id] = photo_msg.message_id
+                app.photo_anchors[chat_id] = photo_msg.message_id
+            else:
+                photo_msg = await app.bot.send_photo(
+                    chat_id, photo, caption="🧑‍🏫 Фото преподавателя")
+                msg = await app.bot.send_message(
+                    chat_id, text, reply_markup=to_markup(scr.kb), parse_mode="HTML")
+                app.anchors[chat_id] = msg.message_id
+                app.photo_anchors[chat_id] = photo_msg.message_id
+            for stale in {old, old_photo, source.message_id if source is not None else None} - {
+                    None, app.anchors[chat_id], app.photo_anchors[chat_id]}:
+                try:
+                    await app.bot.delete_message(chat_id, stale)
+                except TelegramAPIError:
+                    pass
+            return
+        except Exception as exc:  # noqa: BLE001 - отсутствие файла не скрывает карточку
+            if photo_msg is not None:
+                try:
+                    await app.bot.delete_message(chat_id, photo_msg.message_id)
+                except TelegramAPIError:
+                    pass
+            log.warning("Не удалось отправить локальное фото преподавателя %s: %s", chat_id, exc)
+
     if scr.photo_url and (
             scr.photo_url.startswith("https://sgugit.ru/") or
             scr.photo_url.startswith("https://www.sgugit.ru/")):
