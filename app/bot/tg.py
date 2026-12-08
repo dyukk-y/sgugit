@@ -300,13 +300,48 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
     if scr is None:
         return
     target = None
-    if not out.new_message:
+    if not out.new_message and not scr.photo_url:
         target = source.message_id if source is not None else app.anchors.get(chat_id)
     if target is not None and await _edit(app, chat_id, target, scr):
         app.anchors[chat_id] = target
         return
     old = app.anchors.get(chat_id)
     text = scr.text if scr.html_content else scr.text[:MAX_TEXT]
+
+    # Telegram photo captions are limited to 1024 characters. Keep the complete
+    # card as the caption when possible; for unusually long cards send a concise
+    # photo caption and the full formatted card immediately afterwards.
+    if scr.photo_url and (
+            scr.photo_url.startswith("https://sgugit.ru/") or
+            scr.photo_url.startswith("https://www.sgugit.ru/")):
+        try:
+            if len(text) <= 1024:
+                photo_msg = await app.bot.send_photo(
+                    chat_id, scr.photo_url, caption=text,
+                    reply_markup=to_markup(scr.kb), parse_mode="HTML")
+                app.anchors[chat_id] = photo_msg.message_id
+                for stale in {old, source.message_id if source is not None else None} - {None, photo_msg.message_id}:
+                    try:
+                        await app.bot.delete_message(chat_id, stale)
+                    except TelegramAPIError:
+                        pass
+                return
+            short_caption = re.sub(r"<[^>]*>", "", text)[:1021].rstrip() + "…"
+            photo_msg = await app.bot.send_photo(
+                chat_id, scr.photo_url, caption=short_caption,
+                reply_markup=to_markup(scr.kb))
+            app.anchors[chat_id] = photo_msg.message_id
+            await app.bot.send_message(chat_id, text, parse_mode="HTML")
+            for stale in {old, source.message_id if source is not None else None} - {None, photo_msg.message_id}:
+                try:
+                    await app.bot.delete_message(chat_id, stale)
+                except TelegramAPIError:
+                    pass
+            return
+        except TelegramAPIError as exc:
+            # An unavailable or unsupported portrait must never hide the teacher card.
+            log.warning("Не удалось отправить фото преподавателя %s: %s", chat_id, exc)
+
     try:
         if scr.rich:
             try:
