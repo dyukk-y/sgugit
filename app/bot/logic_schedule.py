@@ -451,9 +451,16 @@ async def answer_intent(ctx: Ctx, intent: Intent, gid: int, subgroup: int | None
             return Screen(f"До ближайшего зачёта или экзамена ({tu.fmt_date(session_day)}) последняя пара{subject_note} не найдена.")
         lesson = max(matches, key=lambda item: (item["day"], item.get("start_t") or "", item.get("num") or 0))
         day = tu.parse_iso(lesson["day"])
-        title = "Последняя пара перед ближайшим зачётом/экзаменом"
+        title_by_kind = {
+            "пара": "Последняя пара", "лекция": "Последняя лекция",
+            "практика": "Последняя практика", "семинар": "Последний семинар",
+            "лабораторная": "Последняя лабораторная", "контрольная": "Последняя контрольная",
+            "коллоквиум": "Последний коллоквиум", "консультация": "Последняя консультация",
+        }
+        title = title_by_kind.get(intent.lesson_kind, "Последнее занятие")
         if intent.subject:
-            title += f" · {fm.esc(intent.subject)}"
+            title += f" по предмету «{fm.esc(intent.subject)}»"
+        title += " перед ближайшим зачётом/экзаменом"
         return Screen(
             f"<b>{title}</b>\n"
             f"🎓 <i>Ближайший зачёт/экзамен · {tu.fmt_date(session_day)}</i>\n"
