@@ -32,6 +32,7 @@ class Screen:
     # технических/совместимых сообщений можно явно передать rich=False.
     rich: bool = True
     html_content: bool = False  # HTML source may be longer than the rendered Telegram text
+    photo_url: str | None = None  # optional official teacher portrait sent alongside the card
 
 
 @dataclass
