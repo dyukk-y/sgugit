@@ -742,7 +742,7 @@ def _parse_inline_lesson_query(raw: str, today: date) -> tuple[str, str, date, i
 
 
 def _is_explicit_inline_teacher_query(raw: str) -> bool:
-    return bool(re.match(r"^(?:преподаватель|препод|расписание\\s+преподавателя)\\s+", raw.strip(), flags=re.I))
+    return bool(re.match(r"^(?:преподаватель|препод|расписание\s+преподавателя)\s+", raw.strip(), flags=re.I))
 
 
 def _inline_teacher_query(raw: str) -> str:
