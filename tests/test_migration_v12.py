@@ -26,6 +26,7 @@ class MigrationV14Tests(unittest.TestCase):
                 await db.execute("ALTER TABLE users DROP COLUMN session_notify")
                 await db.execute("ALTER TABLE users DROP COLUMN session_notify_days")
                 await db.execute("DROP TABLE session_events")
+                await db.execute("ALTER TABLE staff DROP COLUMN photo_url")
                 await db.execute("ALTER TABLE staff DROP COLUMN position")
                 await db.execute("ALTER TABLE chats DROP COLUMN notifications_on")
                 await db.execute("UPDATE meta SET v = ? WHERE k = ?", "11", "schema_version")
@@ -38,9 +39,10 @@ class MigrationV14Tests(unittest.TestCase):
                 index = await db.scalar(
                     "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?",
                     "ix_gsc_group_day_status")
-                self.assertEqual(version, 23)
+                self.assertEqual(version, 24)
                 staff_columns = await db.fetchall("PRAGMA table_info(staff)")
                 self.assertIn("position", {row["name"] for row in staff_columns})
+                self.assertIn("photo_url", {row["name"] for row in staff_columns})
                 self.assertEqual(saved, "unchanged")
                 self.assertEqual(await db.scalar("SELECT fio FROM users WHERE id = ?", 101), "Иванов Иван")
                 self.assertEqual(await db.scalar("SELECT hw_blocked FROM users WHERE id = ?", 101), 0)
