@@ -51,6 +51,25 @@ def _teacher_photo_url(name: str) -> str | None:
     )
 
 
+def _norm_surname(value: str) -> str:
+    return " ".join((value or "").lower().replace("ё", "е").split())
+
+
+def _possible_teacher_names(staff: list[dict], limit: int = 8) -> list[str]:
+    """Unique full names offered only when the query has no exact match."""
+    result: list[str] = []
+    seen: set[str] = set()
+    for row in staff:
+        name = (row.get("name") or "").strip()
+        key = _norm_surname(name)
+        if name and key not in seen:
+            seen.add(key)
+            result.append(name)
+        if len(result) >= limit:
+            break
+    return result
+
+
 def _parse_query(query: str) -> tuple[str, str]:
     parts = (query or "").lower().replace("ё", "е").split()
     return (parts[0], parts[1] if len(parts) > 1 else "") if parts else ("", "")
@@ -131,14 +150,28 @@ async def teacher_answer(ctx: Ctx, query: str, day: date | None = None) -> Scree
     if not surname:
         return Screen("Назовите фамилию преподавателя, например: «где найти Иванова?».")
     repo = ctx.repo
-    staff = await repo.find_staff(surname, initials)
+    staff_candidates = await repo.find_staff(surname, initials)
+    # Поиск в справочнике умеет находить похожие фамилии, но выдавать их как
+    # точное совпадение нельзя: «Титаренко» не должен включать «Татаренкова».
+    staff = [s for s in staff_candidates if _norm_surname(s.get("surname", "")) == _norm_surname(surname)]
     d1 = tu.iso(ctx.today)
     d2 = tu.iso(ctx.today + timedelta(days=WINDOW_DAYS))
     lessons = await repo.teacher_lessons(surname, initials, d1, d2)
     if day is not None and not (d1 <= tu.iso(day) <= d2):
         lessons += await repo.teacher_lessons(surname, initials, tu.iso(day), tu.iso(day))
 
-    # отдельные люди: по справочнику и по расписанию
+    if not staff and not lessons and staff_candidates:
+        names = _possible_teacher_names(staff_candidates)
+        if names:
+            options = "\\n".join(f"• {fm.esc(name)}" for name in names)
+            more = "\\nЕсть и другие варианты." if len(staff_candidates) > len(names) else ""
+            return Screen(
+                f"Точное совпадение по фамилии «{fm.esc(surname.capitalize())}» не найдено. "
+                f"Возможно, вы имели в виду:\\n{options}{more}\\n\\n"
+                "Отправьте фамилию нужного преподавателя полностью."
+            )
+
+    # отдельные люди: по точному совпадению в справочнике и по расписанию
     people: dict[tuple[str, str], dict] = {}
     for s in staff:
         people[(s["surname"], s["initials"])] = {"name": s["name"], "staff": s}
