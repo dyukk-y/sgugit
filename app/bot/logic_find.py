@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 import os
 from pathlib import Path
+from urllib.parse import quote
 
 from app import timeutil as tu
 from app.bot.core import Ctx, Screen
@@ -24,6 +25,30 @@ def _teacher_photo_path(name: str) -> str | None:
     )).expanduser()
     path = photo_dir / filename
     return str(path) if path.is_file() else None
+
+
+_NO_TEACHER_PHOTO = frozenset([
+    "Боровиков Эдуард Алексеевич",
+    "Горохова Людмила Игоревна",
+    "Гурова Елена Геннадьевна",
+    "Маликов Артем Олегович",
+    "Никифоренко Денис Сергеевич",
+    "Рожкова Анна Николаевна",
+    "Салтымакова Мария Андреевна",
+    "Сосновский Владислав Романович",
+    "Шакалов Константин Александрович"
+])
+
+
+def _teacher_photo_url(name: str) -> str | None:
+    """Return a raw GitHub URL only for supplied portraits; never invent missing photos."""
+    clean_name = (name or "").strip()
+    if not clean_name or clean_name in _NO_TEACHER_PHOTO or Path(clean_name).name != clean_name:
+        return None
+    return (
+        "https://raw.githubusercontent.com/dyukk-y/sgugit/main/data/teacher_photos/"
+        + quote(f"{clean_name}.jpg", safe="")
+    )
 
 
 def _parse_query(query: str) -> tuple[str, str]:
@@ -129,6 +154,7 @@ async def teacher_answer(ctx: Ctx, query: str, day: date | None = None) -> Scree
     items = list(people.items())
     blocks: list[str] = []
     photo_path = None
+    photo_url = None
     for key, info in items[:4]:
         mine = _teacher_lessons(lessons, key)
         staff_row = info["staff"]
@@ -141,6 +167,8 @@ async def teacher_answer(ctx: Ctx, query: str, day: date | None = None) -> Scree
             # Если точного JPG нет на диске — карточка остаётся текстовой.
             photo_name = (staff_row or {}).get("name") or info["name"]
             photo_path = _teacher_photo_path(photo_name)
+            if photo_path is None:
+                photo_url = _teacher_photo_url(photo_name)
         name_value = fm.esc(info["name"])
         profile_url = (staff_row or {}).get("url") or ""
         if profile_url.startswith("https://sgugit.ru/"):
@@ -157,4 +185,4 @@ async def teacher_answer(ctx: Ctx, query: str, day: date | None = None) -> Scree
         head = "Нашёл нескольких с такой фамилией, уточните инициалы:\n\n"
     if len(items) > 4:
         blocks.append(f"…и ещё {len(items) - 4}. Уточните инициалы.")
-    return Screen((head + "\n\n".join(blocks))[:3800], rich=True, photo_path=photo_path)
+    return Screen((head + "\n\n".join(blocks))[:3800], rich=True, photo_path=photo_path, photo_url=photo_url)
