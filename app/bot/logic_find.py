@@ -139,7 +139,8 @@ async def teacher_answer(ctx: Ctx, query: str, day: date | None = None) -> Scree
         if len(items) == 1:
             # Используем только портрет из переданного пользователем архива.
             # Если точного JPG нет на диске — карточка остаётся текстовой.
-            photo_path = _teacher_photo_path(info["name"])
+            photo_name = (staff_row or {}).get("name") or info["name"]
+            photo_path = _teacher_photo_path(photo_name)
         name_value = fm.esc(info["name"])
         profile_url = (staff_row or {}).get("url") or ""
         if profile_url.startswith("https://sgugit.ru/"):
