@@ -802,7 +802,11 @@ def _inline_pretty_schedule(text: str) -> str:
             out.append(lines[i])
         i += 1
     rendered = "\n".join(out)
-    return rendered if len(rendered) <= MAX_TEXT else text[:MAX_TEXT]
+    if len(rendered) <= MAX_TEXT:
+        return rendered
+    # Fallback is escaped plain text: never cut an HTML tag in half.
+    plain = re.sub(r"<[^>]*>", "", text)
+    return "📚 <b>РАСПИСАНИЕ</b>\\n\\n" + fm.esc(plain[:MAX_TEXT - 80]) + "\\n<i>Текст сокращён.</i>"
 
 def build_router(app: App) -> Router:
     r = Router(name="main")
@@ -843,6 +847,26 @@ def build_router(app: App) -> Router:
         # ---------------- Inline mode: быстрый выбор вида расписания прямо в любом чате ----------------
         @r.inline_query()
         async def inline_schedule(query: InlineQuery) -> None:
+            try:
+                await asyncio.wait_for(_inline_schedule_impl(query), timeout=7.0)
+            except asyncio.TimeoutError:
+                log.warning("Inline query timed out: %s", query.id)
+                await _answer_inline_query(query, [InlineQueryResultArticle(
+                    id="inline-timeout", title="Запрос занял слишком много времени",
+                    description="Уточните группу, дату или фамилию преподавателя",
+                    input_message_content=InputTextMessageContent(
+                        message_text="Не успел собрать расписание. Уточните запрос и попробуйте ещё раз.",
+                        parse_mode="HTML"))])
+            except Exception:
+                log.exception("Ошибка обработки inline query %s", query.id)
+                await _answer_inline_query(query, [InlineQueryResultArticle(
+                    id="inline-error", title="Не удалось собрать расписание",
+                    description="Попробуйте уточнить запрос или повторить позже",
+                    input_message_content=InputTextMessageContent(
+                        message_text="Не удалось загрузить расписание. Попробуйте ещё раз чуть позже.",
+                        parse_mode="HTML"))])
+
+        async def _inline_schedule_impl(query: InlineQuery) -> None:
             raw = (query.query or "").strip()
             today = tu.now_local().date()
             group_query, mode, selected_day, lesson_num = _parse_inline_lesson_query(raw, today)
@@ -945,6 +969,8 @@ def build_router(app: App) -> Router:
                     if view == "week":
                         monday = tu.monday_of(day)
                         lessons = [l for l in week_lessons if tu.iso(monday) <= l["day"] <= tu.iso(monday + timedelta(days=6))]
+                        if lesson_num is not None:
+                            lessons = [l for l in lessons if int(l.get("num") or 0) == lesson_num]
                         body = fm.week_text(monday, lessons, group_name=title)
                         if monday <= today <= monday + timedelta(days=6):
                             today_lessons = [l for l in lessons if l["day"] == tu.iso(today)]

@@ -32,6 +32,37 @@ class LastLessonQueryTests(unittest.TestCase):
             await db.close()
         asyncio.run(go())
 
+    def test_generic_last_pair_before_exam_uses_latest_group_lesson(self):
+        async def go():
+            db = Database("sqlite:///:memory:")
+            await db.connect()
+            await migrate(db)
+            repo = Repo(db)
+            await repo.load_settings()
+            group = await repo.get_or_create_group("ИС-11")
+            await repo.ensure_user(701)
+            await repo.update_user(701, group_id=group["id"], subgroup=1)
+            await repo.apply_lessons([
+                LessonRec("ИС-11", "2026-10-17", 1, "09:00", "10:30",
+                          "Физика", "Иванов И. И.", "310", "Лекция", 1),
+                LessonRec("ИС-11", "2026-10-19", 2, "11:00", "12:30",
+                          "Математика", "Петров П. П.", "215", "Практика", 1),
+                LessonRec("ИС-11", "2026-10-20", 1, "09:00", "10:30",
+                          "Математика", "Петров П. П.", "215", "Зачёт", 1),
+            ], manual=False)
+            user = await repo.get_user(701)
+            cfg = Settings("x", 1, "sqlite:///:memory:", "Asia/Novosibirsk",
+                           "https://sgugit.ru/raspisanie", 30, "/tmp/bk", "INFO")
+            ctx = Ctx(repo, cfg, user, datetime(2026, 10, 14, 12, 0, tzinfo=tu.tz()))
+            intent = detect_intent("последняя пара перед зачетом", ctx.today)
+            self.assertEqual(intent.name, "last_subject")
+            screen = await answer_intent(ctx, intent, group["id"], subgroup=1, allow_kb=False)
+            self.assertIn("19 октября", screen.text)
+            self.assertIn("Математика", screen.text)
+            await db.close()
+        asyncio.run(go())
+
+
     def test_last_lesson_and_last_lecture_are_selected_from_schedule(self):
         async def go():
             db = Database("sqlite:///:memory:")
