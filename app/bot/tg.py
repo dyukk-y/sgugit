@@ -9,10 +9,12 @@ import io
 import logging
 import re
 import time
-from collections import defaultdict, deque
+from collections import OrderedDict, defaultdict, deque
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
+
+import httpx
 
 from aiogram import BaseMiddleware, Bot, F, Router
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
@@ -31,6 +33,32 @@ from app.services.rich_schedule import schedule_rich_html
 log = logging.getLogger(__name__)
 MAX_TEXT = 4096
 MAX_UPLOAD = 5 * 1024 * 1024
+_TEACHER_PHOTO_CACHE: OrderedDict[str, bytes] = OrderedDict()
+_TEACHER_PHOTO_CACHE_LIMIT = 24 * 1024 * 1024
+_TEACHER_PHOTO_CACHE_SIZE = 0
+
+
+async def _github_teacher_photo(url: str) -> bytes:
+    """Fetch and keep a small bounded in-memory cache of original teacher JPGs."""
+    global _TEACHER_PHOTO_CACHE_SIZE
+    cached = _TEACHER_PHOTO_CACHE.get(url)
+    if cached is not None:
+        _TEACHER_PHOTO_CACHE.move_to_end(url)
+        return cached
+    async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
+        response = await client.get(url)
+        response.raise_for_status()
+    payload = response.content
+    if not payload or len(payload) > MAX_UPLOAD:
+        raise ValueError("портрет пустой или превышает лимит Telegram")
+    if not response.headers.get("content-type", "").lower().startswith("image/jpeg"):
+        raise ValueError("GitHub вернул не JPEG-файл")
+    _TEACHER_PHOTO_CACHE[url] = payload
+    _TEACHER_PHOTO_CACHE_SIZE += len(payload)
+    while _TEACHER_PHOTO_CACHE_SIZE > _TEACHER_PHOTO_CACHE_LIMIT and _TEACHER_PHOTO_CACHE:
+        _, removed = _TEACHER_PHOTO_CACHE.popitem(last=False)
+        _TEACHER_PHOTO_CACHE_SIZE -= len(removed)
+    return payload
 
 
 async def _answer_inline_query(query: InlineQuery, results: list) -> None:
@@ -372,21 +400,31 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
                     pass
             log.warning("Не удалось отправить локальное фото преподавателя %s: %s", chat_id, exc)
 
-    if scr.photo_url and (
-            scr.photo_url.startswith("https://sgugit.ru/") or
-            scr.photo_url.startswith("https://www.sgugit.ru/")):
+    allowed_photo_url = (
+        scr.photo_url.startswith("https://sgugit.ru/") or
+        scr.photo_url.startswith("https://www.sgugit.ru/") or
+        (scr.photo_url.startswith(
+            "https://raw.githubusercontent.com/dyukk-y/sgugit/main/data/teacher_photos/"
+        ) and scr.photo_url.lower().endswith(".jpg"))
+    ) if scr.photo_url else False
+    if scr.photo_url and allowed_photo_url:
         photo_msg = None
         try:
+            photo_source = scr.photo_url
+            if scr.photo_url.startswith(
+                    "https://raw.githubusercontent.com/dyukk-y/sgugit/main/data/teacher_photos/"):
+                payload = await _github_teacher_photo(scr.photo_url)
+                photo_source = BufferedInputFile(payload, filename="teacher.jpg")
             if len(text) <= 1024:
                 photo_msg = await app.bot.send_photo(
-                    chat_id, scr.photo_url, caption=text,
+                    chat_id, photo_source, caption=text,
                     reply_markup=to_markup(scr.kb), parse_mode="HTML")
                 app.anchors[chat_id] = photo_msg.message_id
                 app.photo_anchors[chat_id] = photo_msg.message_id
             else:
                 # Полная карточка остаётся отдельным редактируемым текстовым сообщением.
                 short_caption = "🧑‍🏫 Фото преподавателя"
-                photo_msg = await app.bot.send_photo(chat_id, scr.photo_url, caption=short_caption)
+                photo_msg = await app.bot.send_photo(chat_id, photo_source, caption=short_caption)
                 msg = await app.bot.send_message(
                     chat_id, text, reply_markup=to_markup(scr.kb), parse_mode="HTML")
                 app.anchors[chat_id] = msg.message_id
@@ -398,7 +436,7 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
                 except TelegramAPIError:
                     pass
             return
-        except TelegramAPIError as exc:
+        except (TelegramAPIError, httpx.HTTPError, ValueError) as exc:
             # Недоступное фото не должно мешать отправке полной текстовой карточки.
             if photo_msg is not None:
                 try:
