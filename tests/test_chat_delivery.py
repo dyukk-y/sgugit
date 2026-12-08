@@ -16,7 +16,7 @@ class FlakyBot:
         self.fail = True
         self.sent = 0
 
-    async def send_message(self, chat_id, text, reply_parameters=None):
+    async def send_message(self, chat_id, text, reply_parameters=None, **kwargs):
         if self.fail:
             raise TelegramAPIError(method=SendMessage(chat_id=chat_id, text=text), message="temporary Telegram failure")
         self.sent += 1
