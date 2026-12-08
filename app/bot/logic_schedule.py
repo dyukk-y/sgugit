@@ -440,6 +440,16 @@ async def answer_intent(ctx: Ctx, intent: Intent, gid: int, subgroup: int | None
         matches = [lesson for lesson in rows
                    if lesson["subject"].casefold() == intent.subject.casefold()
                    and not lesson.get("cancelled")]
+        if session_start is None:
+            # Without a published session date, "last" means a lesson that has
+            # actually finished, not a later lesson today that is still upcoming.
+            now_min = ctx.now.hour * 60 + ctx.now.minute
+            matches = [
+                lesson for lesson in matches
+                if lesson["day"] < tu.iso(ctx.today)
+                or (lesson["day"] == tu.iso(ctx.today)
+                    and (tu.hhmm_to_min(lesson.get("end_t", "")) or 0) <= now_min)
+            ]
         if intent.lesson_kind and intent.lesson_kind != "пара":
             stems = {
                 "лекция": ("лекц",),
