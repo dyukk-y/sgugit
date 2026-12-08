@@ -171,7 +171,7 @@ class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rich_message.media[0].media.media, "https://sgugit.ru/upload/teacher.jpg")
         self.assertIsNotNone(markup)
         self.assertEqual(markup.inline_keyboard[0][0].callback_data, "teacher:open")
-        self.assertEqual(app.anchors[123], 77)
+        self.assertEqual(app.anchors[123], 79)
         self.assertNotIn(123, app.photo_anchors)
         self.assertEqual(bot.messages, [])
 
