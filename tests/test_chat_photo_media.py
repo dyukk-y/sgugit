@@ -2,6 +2,9 @@
 import asyncio
 import os
 import sys
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
 import unittest
 from types import SimpleNamespace as NS
 
@@ -96,7 +99,7 @@ class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(found[0]["photo_url"], "https://sgugit.ru/upload/ivanov.jpg")
         await db.close()
 
-    async def test_teacher_lookup_screen_uses_saved_official_photo(self):
+    async def test_teacher_lookup_screen_uses_original_local_photo_only(self):
         db = Database("sqlite:///:memory:")
         await db.connect()
         await migrate(db)
@@ -108,9 +111,14 @@ class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
             "unit": "Кафедра математики",
             "position": "Доцент",
         }], [])
-        ctx = Ctx(repo, CFG, {"id": 99, "role": "student", "group_id": None})
-        screen = await logic_find.teacher_answer(ctx, "Иванов")
-        self.assertEqual(screen.photo_url, "https://sgugit.ru/upload/ivanov.jpg")
+        with tempfile.TemporaryDirectory() as tmp:
+            photo = Path(tmp) / "Иванов Иван Иванович.jpg"
+            photo.write_bytes(b"original-photo")
+            with patch.dict(os.environ, {"TEACHER_PHOTO_DIR": tmp}):
+                ctx = Ctx(repo, CFG, {"id": 99, "role": "student", "group_id": None})
+                screen = await logic_find.teacher_answer(ctx, "Иванов")
+            self.assertEqual(screen.photo_path, str(photo))
+            self.assertIsNone(screen.photo_url)
         await db.close()
 
     async def test_teacher_photo_url_is_persisted_in_directory(self):
