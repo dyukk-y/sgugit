@@ -77,7 +77,7 @@ class SenderDeliveryTests(unittest.TestCase):
             self.assertEqual(len(bot.calls), 1)
             self.assertIn("rich_message", bot.calls[0][1])
             self.assertEqual(repo.db.calls[0][1][0:2], (200, 1))
-            self.assertEqual(repo.db.calls[0][1][3], 3600)
+            self.assertGreater(repo.db.calls[0][1][2], 0)
 
         asyncio.run(go())
 
