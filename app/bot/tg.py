@@ -19,7 +19,8 @@ import httpx
 from aiogram import BaseMiddleware, Bot, F, Router
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
 from aiogram.types import (BufferedInputFile, CallbackQuery, ChatMemberUpdated, InlineKeyboardButton,
-                           InlineKeyboardMarkup, Message, ReplyParameters, InlineQuery, InlineQueryResultArticle, InlineQueryResultPhoto, InputTextMessageContent, InputRichMessage,\n                           InputMediaPhoto, InputRichMessageMedia)
+                           InlineKeyboardMarkup, Message, ReplyParameters, InlineQuery, InlineQueryResultArticle, InlineQueryResultPhoto, InputTextMessageContent, InputRichMessage,
+                           InputMediaPhoto, InputRichMessageMedia)
 
 from app.bot import logic_chat, router as logic_router, runtime
 from app.bot.core import Btn, Ctx, Kb, Out, Screen
