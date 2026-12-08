@@ -92,6 +92,29 @@ class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(found[0]["photo_url"], "https://sgugit.ru/upload/ivanov.jpg")
         await db.close()
 
+    async def test_teacher_photo_url_is_persisted_in_directory(self):
+        db = Database("sqlite:///:memory:")
+        await db.connect()
+        await migrate(db)
+        repo = Repo(db)
+        await repo.replace_directory([{
+            "name": "Иванов Иван Иванович",
+            "url": "https://sgugit.ru/sveden/employees/ivanov/",
+            "photo_url": "https://sgugit.ru/upload/ivanov.jpg",
+            "unit": "Кафедра математики",
+            "position": "Доцент",
+        }], [])
+        rows = await repo.find_staff("Иванов")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["photo_url"], "https://sgugit.ru/upload/ivanov.jpg")
+        await repo.update_staff_positions([{
+            "name": "Иванов Иван Иванович", "position": "Профессор",
+            "url": "https://sgugit.ru/sveden/employees/ivanov/", "photo_url": "",
+        }])
+        rows = await repo.find_staff("Иванов")
+        self.assertEqual(rows[0]["photo_url"], "https://sgugit.ru/upload/ivanov.jpg")
+        await db.close()
+
     async def test_teacher_photo_is_sent_with_card_caption_and_keyboard(self):
         bot = AvatarBot()
         app = NS(bot=bot, anchors={})
