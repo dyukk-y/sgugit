@@ -155,8 +155,10 @@ class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(bot.photos[0][1], "https://sgugit.ru/upload/teacher.jpg")
         self.assertIn("Иванов Иван Иванович", bot.photos[0][2])
         self.assertEqual(bot.photos[0][3], "HTML")
-        self.assertEqual(app.anchors[123], 77)
-        self.assertEqual(bot.messages, [])
+        self.assertEqual(app.anchors[123], 78)
+        self.assertEqual(app.photo_anchors[123], 77)
+        self.assertEqual(len(bot.messages), 1)
+        self.assertIn("Иванов Иван Иванович", bot.messages[0][1])
 
     async def test_long_teacher_photo_card_keeps_full_text_and_cleans_up_photo_on_navigation(self):
         bot = AvatarBot()
