@@ -740,6 +740,15 @@ def _parse_inline_lesson_query(raw: str, today: date) -> tuple[str, str, date, i
     return group, mode, selected, lesson_num
 
 
+def _inline_teacher_photo_caption(text: str) -> str:
+    """Короткая подпись портрета с именем и началом расписания (лимит Telegram — 1024)."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    caption = "\\n".join(lines[:6])
+    if len(caption) > 1024:
+        caption = lines[0] if lines else "Преподаватель СГУГиТ"
+    return caption[:1024]
+
+
 def _teacher_result_id(name: str) -> str:
     """Stable ASCII inline-result ID within Telegram's 64-byte limit."""
     digest = hashlib.sha1(name.casefold().encode("utf-8")).hexdigest()[:20]
@@ -805,8 +814,12 @@ def _inline_pretty_schedule(text: str) -> str:
     if len(rendered) <= MAX_TEXT:
         return rendered
     # Fallback is escaped plain text: never cut an HTML tag in half.
-    plain = re.sub(r"<[^>]*>", "", text)
-    return "📚 <b>РАСПИСАНИЕ</b>\\n\\n" + fm.esc(plain[:MAX_TEXT - 80]) + "\\n<i>Текст сокращён.</i>"
+    plain = re.sub(r"<[^>]*>", "", text).strip()
+    escaped = fm.esc(plain)
+    while len(escaped) > MAX_TEXT - 100 and plain:
+        plain = plain[:max(1, int(len(plain) * 0.8))]
+        escaped = fm.esc(plain)
+    return "📚 <b>РАСПИСАНИЕ</b>\n\n" + escaped + "\n<i>Текст сокращён.</i>"
 
 def build_router(app: App) -> Router:
     r = Router(name="main")
@@ -914,7 +927,7 @@ def build_router(app: App) -> Router:
                             thumbnail_url=photo_url,
                             title=f"🧑‍🏫 {clean_name[:55]}",
                             description="Фотография преподавателя и краткая карточка",
-                            caption=f"<b>{fm.esc(clean_name)}</b>\\n📚 Преподаватель СГУГиТ",
+                            caption=_inline_teacher_photo_caption(teacher_text),
                             parse_mode="HTML"))
                     await _answer_inline_query(query, teacher_results)
                     return
