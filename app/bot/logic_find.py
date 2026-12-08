@@ -138,7 +138,7 @@ async def teacher_answer(ctx: Ctx, query: str, day: date | None = None) -> Scree
         position = (staff_row.get("position") or "").strip() if staff_row else ""
         if len(items) == 1:
             # Используем только портрет из переданного пользователем архива.
-            # Если его нет в манифесте или на диске — карточка остаётся текстовой.
+            # Если точного JPG нет на диске — карточка остаётся текстовой.
             photo_path = _teacher_photo_path(info["name"])
         name_value = fm.esc(info["name"])
         profile_url = (staff_row or {}).get("url") or ""
