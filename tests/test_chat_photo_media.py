@@ -23,6 +23,7 @@ class AvatarBot:
     def __init__(self):
         self.photos = []
         self.messages = []
+        self.deleted = []
 
     async def download(self, file_id, destination):
         self.downloaded_id = file_id
@@ -36,8 +37,11 @@ class AvatarBot:
         self.messages.append((chat_id, text, reply_markup))
         return NS(message_id=78)
 
+    async def edit_message_text(self, *args, **kwargs):
+        raise TelegramBadRequest(None, "Bad Request: message can't be edited")
+
     async def delete_message(self, chat_id, message_id):
-        return None
+        self.deleted.append((chat_id, message_id))
 
 
 class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
@@ -128,6 +132,23 @@ class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(bot.photos[0][3], "HTML")
         self.assertEqual(app.anchors[123], 77)
         self.assertEqual(bot.messages, [])
+
+    async def test_long_teacher_photo_card_keeps_full_text_and_cleans_up_photo_on_navigation(self):
+        bot = AvatarBot()
+        app = NS(bot=bot, anchors={}, photo_anchors={})
+        screen = Screen("<b>Иванов</b> " + ("Описание " * 150), rich=False,
+                        photo_url="https://sgugit.ru/upload/teacher.jpg")
+        await tg.render(app, 123, NS(screen=screen, new_message=False))
+        self.assertEqual(len(bot.photos), 1)
+        self.assertEqual(len(bot.messages), 1)
+        self.assertIn("Описание", bot.messages[0][1])
+        photo_id = app.photo_anchors[123]
+        self.assertNotEqual(app.anchors[123], photo_id)
+
+        next_screen = Screen("Следующий экран", rich=False)
+        await tg.render(app, 123, NS(screen=next_screen, new_message=False))
+        self.assertNotIn(123, app.photo_anchors)
+        self.assertIn((123, photo_id), bot.deleted)
 
     async def test_teacher_photo_failure_falls_back_to_complete_text_card(self):
         bot = AvatarBot()
