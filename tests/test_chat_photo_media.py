@@ -9,7 +9,7 @@ from app.config import Settings
 
 from aiogram.exceptions import TelegramBadRequest
 from app.bot import logic_admin, tg
-from app.bot.core import Ctx
+from app.bot.core import Ctx, Screen
 from app.db.core import Database
 from app.db.repo import Repo
 from app.db.schema import migrate
@@ -28,11 +28,16 @@ class AvatarBot:
         self.downloaded_id = file_id
         destination.write(b"fake-avatar-bytes")
 
-    async def send_photo(self, chat_id, photo, caption=None, parse_mode=None):
-        self.photos.append((chat_id, photo, caption, parse_mode))
+    async def send_photo(self, chat_id, photo, caption=None, parse_mode=None, reply_markup=None):
+        self.photos.append((chat_id, photo, caption, parse_mode, reply_markup))
+        return NS(message_id=77)
 
     async def send_message(self, chat_id, text, reply_markup=None, parse_mode=None):
         self.messages.append((chat_id, text, reply_markup))
+        return NS(message_id=78)
+
+    async def delete_message(self, chat_id, message_id):
+        return None
 
 
 class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
@@ -87,23 +92,40 @@ class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(found[0]["photo_url"], "https://sgugit.ru/upload/ivanov.jpg")
         await db.close()
 
-    async def test_teacher_photo_is_sent_after_text_card_side_effects(self):
+    async def test_teacher_photo_is_sent_with_card_caption_and_keyboard(self):
         bot = AvatarBot()
-        app = NS(bot=bot, sender=None, repo=None)
-        out = NS(screen=NS(photo_url="https://sgugit.ru/upload/teacher.jpg"),
-                 notify=[], notify_timed=[], notify_media=[], media=None, file=None)
-        await tg.deliver_side_effects(app, 123, out)
+        app = NS(bot=bot, anchors={})
+        screen = Screen("<b>Иванов Иван Иванович</b>\\nДоцент\\nМатематика · 10:00",
+                        photo_url="https://sgugit.ru/upload/teacher.jpg")
+        await tg.render(app, 123, NS(screen=screen, new_message=False))
         self.assertEqual(len(bot.photos), 1)
         self.assertEqual(bot.photos[0][0], 123)
         self.assertEqual(bot.photos[0][1], "https://sgugit.ru/upload/teacher.jpg")
+        self.assertIn("Иванов Иван Иванович", bot.photos[0][2])
+        self.assertEqual(bot.photos[0][3], "HTML")
+        self.assertEqual(app.anchors[123], 77)
+        self.assertEqual(bot.messages, [])
 
-    async def test_teacher_photo_rejects_non_official_url(self):
+    async def test_teacher_photo_failure_falls_back_to_complete_text_card(self):
         bot = AvatarBot()
-        app = NS(bot=bot, sender=None, repo=None)
-        out = NS(screen=NS(photo_url="https://example.com/photo.jpg"),
-                 notify=[], notify_timed=[], notify_media=[], media=None, file=None)
-        await tg.deliver_side_effects(app, 123, out)
+        async def reject_photo(*args, **kwargs):
+            raise TelegramBadRequest(None, "Bad Request: wrong file identifier")
+        bot.send_photo = reject_photo
+        app = NS(bot=bot, anchors={})
+        screen = Screen("<b>Иванов Иван Иванович</b>", rich=False,
+                        photo_url="https://sgugit.ru/upload/missing.jpg")
+        await tg.render(app, 123, NS(screen=screen, new_message=False))
         self.assertEqual(bot.photos, [])
+        self.assertEqual(bot.messages[0][1], "<b>Иванов Иван Иванович</b>")
+        self.assertEqual(app.anchors[123], 78)
+
+    async def test_teacher_photo_rejects_non_official_url_and_keeps_card(self):
+        bot = AvatarBot()
+        app = NS(bot=bot, anchors={})
+        screen = Screen("Teacher card", rich=False, photo_url="https://example.com/photo.jpg")
+        await tg.render(app, 123, NS(screen=screen, new_message=False))
+        self.assertEqual(bot.photos, [])
+        self.assertEqual(bot.messages[0][1], "Teacher card")
 
     async def test_group_avatar_is_available_only_through_admin_group_card(self):
         db = Database("sqlite:///:memory:")
