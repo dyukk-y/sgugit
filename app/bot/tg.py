@@ -272,6 +272,22 @@ async def safe_delete(message: Message | None) -> None:
         pass
 
 
+async def _send_screen_message(bot: Bot, chat_id: int, scr: Screen,
+                             reply_markup=None, reply_parameters=None) -> Message:
+    """Отправляет экран в Rich Messages с безопасным HTML-fallback."""
+    text = scr.text if scr.html_content else scr.text[:MAX_TEXT]
+    if scr.rich:
+        try:
+            return await bot.send_rich_message(
+                chat_id=chat_id, rich_message=InputRichMessage(html=schedule_rich_html(text)),
+                reply_markup=reply_markup, reply_parameters=reply_parameters)
+        except TelegramAPIError as e:
+            log.debug("Rich send недоступен, используем HTML: %s", e)
+    return await bot.send_message(
+        chat_id, text, reply_markup=reply_markup, reply_parameters=reply_parameters,
+        parse_mode="HTML")
+
+
 async def _edit(app: App, chat_id: int, message_id: int, scr: Screen) -> bool:
     text = scr.text if scr.html_content else scr.text[:MAX_TEXT]
     markup = to_markup(scr.kb)
@@ -1657,7 +1673,7 @@ async def _send_chat_settings(app: App, message: Message, chat: dict | None) -> 
         await _reply_group(app, message, "Настройки доступны администраторам группы и пользователю, который добавил бота.", chat)
         return
     scr = await logic_chat.screen(app.repo, chat)
-    await message.answer(scr.text, reply_markup=to_markup(scr.kb))
+    await _send_screen_message(app.bot, message.chat.id, scr, reply_markup=to_markup(scr.kb))
 
 
 async def _chat_settings_action(app: App, cb: CallbackQuery) -> None:
@@ -1683,11 +1699,8 @@ async def _chat_settings_action(app: App, cb: CallbackQuery) -> None:
         return
     if parts[2] == "open":
         scr = await logic_chat.screen(app.repo, chat)
-        try:
-            await msg.edit_text(scr.text, reply_markup=to_markup(scr.kb))
-        except TelegramBadRequest as e:
-            if not _is(e, "message is not modified"):
-                raise
+        if not await _edit(app, cid, msg.message_id, scr):
+            log.warning("Не удалось обновить экран настроек чата %s", cid)
         return
     problem = await logic_chat.apply(app.repo, chat, user, parts[2])
     if problem:
@@ -1695,11 +1708,8 @@ async def _chat_settings_action(app: App, cb: CallbackQuery) -> None:
         return
     chat = await app.repo.get_chat(cid) or chat
     scr = await logic_chat.screen(app.repo, chat)
-    try:
-        await msg.edit_text(scr.text, reply_markup=to_markup(scr.kb))
-    except TelegramBadRequest as e:
-        if not _is(e, "message is not modified"):
-            raise
+    if not await _edit(app, cid, msg.message_id, scr):
+        log.warning("Не удалось обновить экран настроек чата %s", cid)
 
 
 async def answer_due_questions(app: App) -> int:
@@ -1712,7 +1722,8 @@ async def answer_due_questions(app: App) -> int:
         reply = ReplyParameters(message_id=p["message_id"], allow_sending_without_reply=True)
         try:
             try:
-                sent = await app.bot.send_message(p["chat_id"], scr.text[:MAX_TEXT], reply_parameters=reply)
+                sent = await _send_screen_message(
+                    app.bot, p["chat_id"], scr, reply_parameters=reply)
             except TelegramBadRequest as e:
                 if not _is(e, "can't parse entities"):
                     raise
