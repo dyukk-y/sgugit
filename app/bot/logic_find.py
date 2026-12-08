@@ -15,7 +15,7 @@ _PHOTO_ROOT = Path(__file__).resolve().parents[2] / "data" / "teacher_photos"
 
 
 def _teacher_photo_path(name: str) -> str | None:
-    """Return a local portrait only when the uploaded asset manifest explicitly contains it."""
+    """Return an exact-name local portrait when the corresponding JPG is installed."""
     filename = f"{name}.jpg"
     if Path(filename).name != filename:
         return None
