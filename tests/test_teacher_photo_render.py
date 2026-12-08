@@ -1,4 +1,4 @@
-"""Teacher portrait delivery keeps the accompanying card in native Rich Messages."""
+"""Teacher portrait, complete card and keyboard are delivered as one message."""
 import asyncio
 import tempfile
 import unittest
@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 
 from app.bot import tg
-from app.bot.core import Out, Screen
+from app.bot.core import Btn, Out, Screen
 
 
 class PhotoBot:
@@ -34,27 +34,29 @@ class PhotoBot:
 
 
 class TeacherPhotoRenderTests(unittest.TestCase):
-    def test_portrait_is_sent_with_rich_teacher_card(self):
+    def test_portrait_card_and_keyboard_are_one_photo_message(self):
         async def run():
             with tempfile.TemporaryDirectory() as tmp:
                 photo_path = Path(tmp) / "Иванов Иван Иванович.jpg"
                 photo_path.write_bytes(b"original-jpeg-placeholder")
                 bot = PhotoBot()
                 app = NS(bot=bot, anchors={}, photo_anchors={})
+                screen_text = "🧑‍🏫 <b>Иванов Иван Иванович</b>\\\\n🏛 <b>Кафедра</b>"
+                screen = Screen(
+                    screen_text, rich=True, photo_path=str(photo_path),
+                    kb=[[Btn("Открыть", "teacher:open")]],
+                )
 
-                await tg.render(
-                    app, 123, Out(screen=Screen(
-                        "🧑‍🏫 <b>Иванов Иван Иванович</b>\\n🏛 <b>Кафедра</b>",
-                        rich=True, photo_path=str(photo_path))))
+                await tg.render(app, 123, Out(screen=screen))
 
-                kinds = [call[0] for call in bot.calls]
-                self.assertEqual(kinds[:2], ["photo", "rich"])
-                self.assertIn("Иванов Иван Иванович", bot.calls[0][1])
-                self.assertEqual(app.anchors[123], 12)
-                self.assertEqual(app.photo_anchors[123], 11)
+                self.assertEqual([call[0] for call in bot.calls], ["photo"])
+                self.assertEqual(bot.calls[0][1], screen_text)
+                markup = bot.calls[0][2]["reply_markup"]
+                self.assertEqual(markup.inline_keyboard[0][0].callback_data, "teacher:open")
+                self.assertEqual(app.anchors[123], 11)
+                self.assertNotIn(123, app.photo_anchors)
 
         asyncio.run(run())
-
 
 if __name__ == "__main__":
     unittest.main()

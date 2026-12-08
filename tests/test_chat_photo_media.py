@@ -12,7 +12,7 @@ from app.config import Settings
 
 from aiogram.exceptions import TelegramBadRequest
 from app.bot import logic_admin, logic_find, tg
-from app.bot.core import Ctx, Screen
+from app.bot.core import Btn, Ctx, Screen
 from app.db.core import Database
 from app.db.repo import Repo
 from app.db.schema import migrate
@@ -147,35 +147,44 @@ class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
     async def test_teacher_photo_is_sent_with_card_caption_and_keyboard(self):
         bot = AvatarBot()
         app = NS(bot=bot, anchors={}, photo_anchors={})
-        screen = Screen("<b>Иванов Иван Иванович</b>\\nДоцент\\nМатематика · 10:00",
-                        photo_url="https://sgugit.ru/upload/teacher.jpg")
+        screen = Screen(
+            "<b>Иванов Иван Иванович</b>\\\\nДоцент\\\\nМатематика · 10:00",
+            photo_url="https://sgugit.ru/upload/teacher.jpg",
+            kb=[[Btn("Открыть", "teacher:open")]],
+        )
         await tg.render(app, 123, NS(screen=screen, new_message=False))
         self.assertEqual(len(bot.photos), 1)
         self.assertEqual(bot.photos[0][0], 123)
         self.assertEqual(bot.photos[0][1], "https://sgugit.ru/upload/teacher.jpg")
-        self.assertIn("Иванов Иван Иванович", bot.photos[0][2])
+        self.assertEqual(bot.photos[0][2], screen.text)
         self.assertEqual(bot.photos[0][3], "HTML")
-        self.assertEqual(app.anchors[123], 78)
-        self.assertEqual(app.photo_anchors[123], 77)
-        self.assertEqual(len(bot.messages), 1)
-        self.assertIn("Иванов Иван Иванович", bot.messages[0][1])
+        markup = bot.photos[0][4]
+        self.assertIsNotNone(markup)
+        self.assertEqual(markup.inline_keyboard[0][0].callback_data, "teacher:open")
+        self.assertEqual(app.anchors[123], 77)
+        self.assertNotIn(123, app.photo_anchors)
+        self.assertEqual(bot.messages, [])
 
-    async def test_long_teacher_photo_card_keeps_full_text_and_cleans_up_photo_on_navigation(self):
+    async def test_long_teacher_photo_card_keeps_full_text_and_cleans_up_on_navigation(self):
         bot = AvatarBot()
         app = NS(bot=bot, anchors={}, photo_anchors={})
-        screen = Screen("<b>Иванов</b> " + ("Описание " * 150), rich=False,
-                        photo_url="https://sgugit.ru/upload/teacher.jpg")
+        text = "<b>Иванов</b> " + ("Описание " * 70)
+        screen = Screen(text, rich=True,
+                        photo_url="https://sgugit.ru/upload/teacher.jpg",
+                        kb=[[Btn("Открыть", "teacher:open")]])
         await tg.render(app, 123, NS(screen=screen, new_message=False))
         self.assertEqual(len(bot.photos), 1)
-        self.assertEqual(len(bot.messages), 1)
-        self.assertIn("Описание", bot.messages[0][1])
-        photo_id = app.photo_anchors[123]
-        self.assertNotEqual(app.anchors[123], photo_id)
+        self.assertEqual(bot.photos[0][2], text)
+        self.assertLessEqual(len(text), 1024)
+        self.assertEqual(bot.messages, [])
+        photo_id = app.anchors[123]
+        self.assertEqual(photo_id, 77)
+        self.assertNotIn(123, app.photo_anchors)
 
         next_screen = Screen("Следующий экран", rich=False)
         await tg.render(app, 123, NS(screen=next_screen, new_message=False))
-        self.assertNotIn(123, app.photo_anchors)
         self.assertIn((123, photo_id), bot.deleted)
+        self.assertEqual(app.anchors[123], 78)
 
     async def test_teacher_photo_failure_falls_back_to_complete_text_card(self):
         bot = AvatarBot()
