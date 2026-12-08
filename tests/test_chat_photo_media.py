@@ -121,7 +121,7 @@ class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_teacher_photo_is_sent_with_card_caption_and_keyboard(self):
         bot = AvatarBot()
-        app = NS(bot=bot, anchors={})
+        app = NS(bot=bot, anchors={}, photo_anchors={})
         screen = Screen("<b>Иванов Иван Иванович</b>\\nДоцент\\nМатематика · 10:00",
                         photo_url="https://sgugit.ru/upload/teacher.jpg")
         await tg.render(app, 123, NS(screen=screen, new_message=False))
@@ -155,7 +155,7 @@ class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
         async def reject_photo(*args, **kwargs):
             raise TelegramBadRequest(None, "Bad Request: wrong file identifier")
         bot.send_photo = reject_photo
-        app = NS(bot=bot, anchors={})
+        app = NS(bot=bot, anchors={}, photo_anchors={})
         screen = Screen("<b>Иванов Иван Иванович</b>", rich=False,
                         photo_url="https://sgugit.ru/upload/missing.jpg")
         await tg.render(app, 123, NS(screen=screen, new_message=False))
@@ -165,7 +165,7 @@ class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_teacher_photo_rejects_non_official_url_and_keeps_card(self):
         bot = AvatarBot()
-        app = NS(bot=bot, anchors={})
+        app = NS(bot=bot, anchors={}, photo_anchors={})
         screen = Screen("Teacher card", rich=False, photo_url="https://example.com/photo.jpg")
         await tg.render(app, 123, NS(screen=screen, new_message=False))
         self.assertEqual(bot.photos, [])
