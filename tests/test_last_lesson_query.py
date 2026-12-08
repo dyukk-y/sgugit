@@ -14,6 +14,24 @@ from app.services.nlu import detect_intent
 
 
 class LastLessonQueryTests(unittest.TestCase):
+    def test_imported_session_events_define_the_session_boundary(self):
+        async def go():
+            db = Database("sqlite:///:memory:")
+            await db.connect()
+            await migrate(db)
+            repo = Repo(db)
+            group = await repo.get_or_create_group("ИС-11")
+            await repo.import_session_events([{
+                "group": "ИС-11", "day": "2026-10-20", "subject": "Математика",
+                "kind": "Экзамен", "subgroup": 1,
+            }], "session-import-hash")
+            self.assertEqual(
+                await repo.session_start_day(group["id"], "2026-10-14", 1),
+                "2026-10-20",
+            )
+            await db.close()
+        asyncio.run(go())
+
     def test_last_lesson_and_last_lecture_are_selected_from_schedule(self):
         async def go():
             db = Database("sqlite:///:memory:")
