@@ -46,7 +46,7 @@ class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
         await tg._send_chat_photo(bot, 123, "avatar-file-id", "🏘 Тест")
         self.assertEqual(bot.downloaded_id, "avatar-file-id")
         self.assertEqual(len(bot.photos), 1)
-        chat_id, uploaded, caption, parse_mode = bot.photos[0]
+        chat_id, uploaded, caption, parse_mode, _markup = bot.photos[0]
         self.assertEqual(chat_id, 123)
         self.assertEqual(uploaded.filename, "group-avatar.jpg")
         self.assertEqual(caption, "🏘 Тест")
