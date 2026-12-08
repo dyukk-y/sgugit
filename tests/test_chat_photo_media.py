@@ -70,6 +70,23 @@ class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
         buttons = bot.messages[0][2].inline_keyboard
         self.assertEqual(buttons[0][0].callback_data, "h:editfield:42:media")
 
+    async def test_teacher_photo_url_is_persisted_and_survives_directory_replacement(self):
+        db = Database("sqlite:///:memory:")
+        await db.connect()
+        await migrate(db)
+        repo = Repo(db)
+        staff = [{"name": "Иванов Иван Иванович", "unit": "Кафедра X",
+                  "url": "https://sgugit.ru/teachers/ivanov/", "position": "Доцент"}]
+        await repo.replace_directory(staff, [])
+        await repo.update_staff_positions([{
+            **staff[0], "photo_url": "https://sgugit.ru/upload/ivanov.jpg"
+        }])
+        await repo.replace_directory(staff, [])
+        found = await repo.find_staff("иванов", "ии")
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["photo_url"], "https://sgugit.ru/upload/ivanov.jpg")
+        await db.close()
+
     async def test_teacher_photo_is_sent_after_text_card_side_effects(self):
         bot = AvatarBot()
         app = NS(bot=bot, sender=None, repo=None)
