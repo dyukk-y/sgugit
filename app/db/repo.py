@@ -1159,6 +1159,11 @@ class Repo:
         """Полностью заменяет справочник (staff: name, unit, url, position; units: name, room, url)."""
         now = now_ts()
         async with self.db.tx() as t:
+            existing = await t.fetchall("SELECT name, photo_url FROM staff")
+            existing_photos = {
+                " ".join((row["name"] or "").casefold().replace("ё", "е").split()): row.get("photo_url") or ""
+                for row in existing if row.get("photo_url")
+            }
             await t.execute("DELETE FROM staff")
             await t.execute("DELETE FROM units")
             seen: set[str] = set()
@@ -1173,7 +1178,10 @@ class Repo:
             for s_ in staff:
                 surname, initials = name_parts(s_["name"])
                 if surname:
-                    rows.append((" ".join(s_["name"].split()), surname, initials, s_.get("unit", ""), s_.get("url", ""), s_.get("position", ""), s_.get("photo_url", ""), now))
+                    normalized_name = " ".join(s_["name"].casefold().replace("ё", "е").split())
+                    photo_url = s_.get("photo_url") or existing_photos.get(normalized_name, "")
+                    rows.append((" ".join(s_["name"].split()), surname, initials, s_.get("unit", ""),
+                                 s_.get("url", ""), s_.get("position", ""), photo_url, now))
             if rows:
                 await t.executemany("INSERT INTO staff (name, surname, initials, unit, url, position, photo_url, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
         self._known = None
