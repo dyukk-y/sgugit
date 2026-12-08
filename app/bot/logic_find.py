@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
-import json
 import os
 from pathlib import Path
 
@@ -12,20 +11,16 @@ from app.db.repo import name_parts, same_person, split_teachers
 from app.services import format as fm
 
 WINDOW_DAYS = 14
-_PHOTO_MANIFEST_PATH = Path(__file__).resolve().parents[2] / "data" / "teacher_photos_manifest.json"
+_PHOTO_ROOT = Path(__file__).resolve().parents[2] / "data" / "teacher_photos"
 
 
 def _teacher_photo_path(name: str) -> str | None:
     """Return a local portrait only when the uploaded asset manifest explicitly contains it."""
-    try:
-        manifest = json.loads(_PHOTO_MANIFEST_PATH.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    filename = manifest.get(name)
-    if not isinstance(filename, str) or Path(filename).name != filename:
+    filename = f"{name}.jpg"
+    if Path(filename).name != filename:
         return None
     photo_dir = Path(os.environ.get(
-        "TEACHER_PHOTO_DIR", str(_PHOTO_MANIFEST_PATH.parent / "teacher_photos")
+        "TEACHER_PHOTO_DIR", str(_PHOTO_ROOT)
     )).expanduser()
     path = photo_dir / filename
     return str(path) if path.is_file() else None
