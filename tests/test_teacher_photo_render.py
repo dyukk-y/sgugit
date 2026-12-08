@@ -49,8 +49,12 @@ class TeacherPhotoRenderTests(unittest.TestCase):
 
                 await tg.render(app, 123, Out(screen=screen))
 
-                self.assertEqual([call[0] for call in bot.calls], ["photo"])
-                self.assertEqual(bot.calls[0][1], screen_text)
+                self.assertEqual([call[0] for call in bot.calls], ["rich"])
+                rich_message = bot.calls[0][1]
+                self.assertIn('<img src="tg://photo?id=teacher_photo"/>', rich_message.html)
+                self.assertEqual(len(rich_message.media), 1)
+                self.assertEqual(rich_message.media[0].id, "teacher_photo")
+                self.assertEqual(rich_message.media[0].media.media.filename, photo_path.name)
                 markup = bot.calls[0][2]["reply_markup"]
                 self.assertEqual(markup.inline_keyboard[0][0].callback_data, "teacher:open")
                 self.assertEqual(app.anchors[123], 11)

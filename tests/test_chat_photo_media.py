@@ -47,6 +47,16 @@ class AvatarBot:
         self.deleted.append((chat_id, message_id))
 
 
+class RichAvatarBot(AvatarBot):
+    def __init__(self):
+        super().__init__()
+        self.rich_messages = []
+
+    async def send_rich_message(self, chat_id, rich_message, reply_markup=None):
+        self.rich_messages.append((chat_id, rich_message, reply_markup))
+        return NS(message_id=79)
+
+
 class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
     async def test_chat_photo_is_downloaded_and_reuploaded(self):
         bot = AvatarBot()
@@ -145,7 +155,7 @@ class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
         await db.close()
 
     async def test_teacher_photo_is_sent_with_card_caption_and_keyboard(self):
-        bot = AvatarBot()
+        bot = RichAvatarBot()
         app = NS(bot=bot, anchors={}, photo_anchors={})
         screen = Screen(
             "<b>Иванов Иван Иванович</b>\\\\nДоцент\\\\nМатематика · 10:00",
@@ -153,32 +163,33 @@ class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
             kb=[[Btn("Открыть", "teacher:open")]],
         )
         await tg.render(app, 123, NS(screen=screen, new_message=False))
-        self.assertEqual(len(bot.photos), 1)
-        self.assertEqual(bot.photos[0][0], 123)
-        self.assertEqual(bot.photos[0][1], "https://sgugit.ru/upload/teacher.jpg")
-        self.assertEqual(bot.photos[0][2], screen.text)
-        self.assertEqual(bot.photos[0][3], "HTML")
-        markup = bot.photos[0][4]
+        self.assertEqual(bot.photos, [])
+        self.assertEqual(len(bot.rich_messages), 1)
+        chat_id, rich_message, markup = bot.rich_messages[0]
+        self.assertEqual(chat_id, 123)
+        self.assertIn('<img src="tg://photo?id=teacher_photo"/>', rich_message.html)
+        self.assertEqual(rich_message.media[0].media.media, "https://sgugit.ru/upload/teacher.jpg")
         self.assertIsNotNone(markup)
         self.assertEqual(markup.inline_keyboard[0][0].callback_data, "teacher:open")
-        self.assertEqual(app.anchors[123], 77)
+        self.assertEqual(app.anchors[123], 79)
         self.assertNotIn(123, app.photo_anchors)
         self.assertEqual(bot.messages, [])
 
     async def test_long_teacher_photo_card_keeps_full_text_and_cleans_up_on_navigation(self):
-        bot = AvatarBot()
+        bot = RichAvatarBot()
         app = NS(bot=bot, anchors={}, photo_anchors={})
         text = "<b>Иванов</b> " + ("Описание " * 70)
         screen = Screen(text, rich=True,
                         photo_url="https://sgugit.ru/upload/teacher.jpg",
                         kb=[[Btn("Открыть", "teacher:open")]])
         await tg.render(app, 123, NS(screen=screen, new_message=False))
-        self.assertEqual(len(bot.photos), 1)
-        self.assertEqual(bot.photos[0][2], text)
-        self.assertLessEqual(len(text), 1024)
+        self.assertEqual(bot.photos, [])
+        self.assertEqual(len(bot.rich_messages), 1)
+        rich_body = bot.rich_messages[0][1].html.split('\n', 1)[1].replace('<p>', '').replace('</p>', '')
+        self.assertEqual(rich_body, text.rstrip())
         self.assertEqual(bot.messages, [])
         photo_id = app.anchors[123]
-        self.assertEqual(photo_id, 77)
+        self.assertEqual(photo_id, 79)
         self.assertNotIn(123, app.photo_anchors)
 
         next_screen = Screen("Следующий экран", rich=False)
