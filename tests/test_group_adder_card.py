@@ -61,6 +61,32 @@ class GroupAdderCardTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIn("Кто добавил бота: <b>@saved_adder", out.screen.text)
 
+    async def test_group_card_includes_large_and_small_chat_avatar_ids(self):
+        chat_id = -100123458
+        await self.repo.upsert_chat(chat_id, "Группа с фото", self.group["id"], 555)
+
+        class FakeBot:
+            async def get_chat(self, _chat_id):
+                return type("ChatInfo", (), {
+                    "title": "Группа с фото",
+                    "type": "supergroup",
+                    "photo": type("ChatPhoto", (), {
+                        "big_file_id": "large-avatar-id",
+                        "small_file_id": "small-avatar-id",
+                    })(),
+                })()
+
+            async def get_chat_member_count(self, _chat_id):
+                return 26
+
+        self.ctx.services = {"bot": FakeBot()}
+        out = await logic_admin._group_card(self.ctx, chat_id)
+
+        self.assertEqual(
+            out.media,
+            ("large-avatar-id", "chat_photo", "🏘 Группа с фото", None, "small-avatar-id"),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
