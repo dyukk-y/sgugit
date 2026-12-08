@@ -70,6 +70,24 @@ class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
         buttons = bot.messages[0][2].inline_keyboard
         self.assertEqual(buttons[0][0].callback_data, "h:editfield:42:media")
 
+    async def test_teacher_photo_is_sent_after_text_card_side_effects(self):
+        bot = AvatarBot()
+        app = NS(bot=bot, sender=None, repo=None)
+        out = NS(screen=NS(photo_url="https://sgugit.ru/upload/teacher.jpg"),
+                 notify=[], notify_timed=[], notify_media=[], media=None, file=None)
+        await tg.deliver_side_effects(app, 123, out)
+        self.assertEqual(len(bot.photos), 1)
+        self.assertEqual(bot.photos[0][0], 123)
+        self.assertEqual(bot.photos[0][1], "https://sgugit.ru/upload/teacher.jpg")
+
+    async def test_teacher_photo_rejects_non_official_url(self):
+        bot = AvatarBot()
+        app = NS(bot=bot, sender=None, repo=None)
+        out = NS(screen=NS(photo_url="https://example.com/photo.jpg"),
+                 notify=[], notify_timed=[], notify_media=[], media=None, file=None)
+        await tg.deliver_side_effects(app, 123, out)
+        self.assertEqual(bot.photos, [])
+
     async def test_group_avatar_is_available_only_through_admin_group_card(self):
         db = Database("sqlite:///:memory:")
         await db.connect()
