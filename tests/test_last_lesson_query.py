@@ -64,7 +64,9 @@ class LastLessonQueryTests(unittest.TestCase):
                 LessonRec("ПР-11", "2026-10-14", 2, "15:00", "16:30",
                           "Математика", "Петров П. П.", "215", "Практика", None),
             ], manual=False)
-            screen = await answer_intent(ctx, intent, second_group["id"], subgroup=None)
+            fallback_intent = detect_intent("последняя пара по математике", ctx.today,
+                                            [("математика", "Математика")])
+            screen = await answer_intent(ctx, fallback_intent, second_group["id"], subgroup=None)
             self.assertIn("13 октября", screen.text)
             self.assertNotIn("Петров", screen.text)
             await db.close()
