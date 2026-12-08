@@ -423,7 +423,7 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
                 payload = await _github_teacher_photo(scr.photo_url)
                 photo_source = BufferedInputFile(payload, filename="teacher.jpg")
             photo_msg = await app.bot.send_photo(
-                chat_id, photo_source, caption="🧑‍🏫 Фото преподавателя")
+                chat_id, photo_source, caption=_teacher_photo_caption(text), parse_mode="HTML")
             # Telegram не поддерживает Rich Messages как подпись к фото:
             # отправляем оригинальный портрет отдельно, а карточку — нативным Rich Message.
             msg = await _send_screen_message(
