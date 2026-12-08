@@ -300,21 +300,33 @@ async def safe_delete(message: Message | None) -> None:
         pass
 
 
+def _teacher_photo_caption(text: str) -> str:
+    """Короткая подпись с именем преподавателя; полная карточка идёт отдельным экраном."""
+    first_line = re.split(r"\r?\n|\\n", text, maxsplit=1)[0].strip()
+    return first_line[:1024] or "🧑‍🏫 Преподаватель"
+
+
 async def _send_screen_message(bot: Bot, chat_id: int, scr: Screen,
                              reply_markup=None, reply_parameters=None) -> Message:
     """Отправляет экран в Rich Messages с безопасным HTML-fallback."""
     text = scr.text if scr.html_content else scr.text[:MAX_TEXT]
+    # Не передаём необязательные аргументы со значением None: это сохраняет
+    # совместимость с legacy-адаптерами Bot и тестовыми заглушками.
+    send_kwargs = {}
+    if reply_markup is not None:
+        send_kwargs["reply_markup"] = reply_markup
+    if reply_parameters is not None:
+        send_kwargs["reply_parameters"] = reply_parameters
+
     rich_sender = getattr(bot, "send_rich_message", None)
     if scr.rich and callable(rich_sender):
         try:
             return await rich_sender(
                 chat_id=chat_id, rich_message=InputRichMessage(html=schedule_rich_html(text)),
-                reply_markup=reply_markup, reply_parameters=reply_parameters)
+                **send_kwargs)
         except TelegramAPIError as e:
             log.debug("Rich send недоступен, используем HTML: %s", e)
-    return await bot.send_message(
-        chat_id, text, reply_markup=reply_markup, reply_parameters=reply_parameters,
-        parse_mode="HTML")
+    return await bot.send_message(chat_id, text, parse_mode="HTML", **send_kwargs)
 
 
 async def _edit(app: App, chat_id: int, message_id: int, scr: Screen) -> bool:
@@ -372,19 +384,14 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
                 raise ValueError("локальный портрет пустой или превышает лимит Telegram")
             filename = scr.photo_path.rsplit("/", 1)[-1]
             photo = BufferedInputFile(payload, filename=filename)
-            if len(text) <= 1024:
-                photo_msg = await app.bot.send_photo(
-                    chat_id, photo, caption=text,
-                    reply_markup=to_markup(scr.kb), parse_mode="HTML")
-                app.anchors[chat_id] = photo_msg.message_id
-                app.photo_anchors[chat_id] = photo_msg.message_id
-            else:
-                photo_msg = await app.bot.send_photo(
-                    chat_id, photo, caption="🧑‍🏫 Фото преподавателя")
-                msg = await app.bot.send_message(
-                    chat_id, text, reply_markup=to_markup(scr.kb), parse_mode="HTML")
-                app.anchors[chat_id] = msg.message_id
-                app.photo_anchors[chat_id] = photo_msg.message_id
+            photo_msg = await app.bot.send_photo(
+                chat_id, photo, caption=_teacher_photo_caption(text), parse_mode="HTML")
+            # Telegram не поддерживает Rich Messages как подпись к фото:
+            # отправляем оригинальный портрет отдельно, а карточку — нативным Rich Message.
+            msg = await _send_screen_message(
+                app.bot, chat_id, scr, reply_markup=to_markup(scr.kb))
+            app.anchors[chat_id] = msg.message_id
+            app.photo_anchors[chat_id] = photo_msg.message_id
             for stale in {old, old_photo, source.message_id if source is not None else None} - {
                     None, app.anchors[chat_id], app.photo_anchors[chat_id]}:
                 try:
@@ -415,20 +422,14 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
                     "https://raw.githubusercontent.com/dyukk-y/sgugit/main/data/teacher_photos/"):
                 payload = await _github_teacher_photo(scr.photo_url)
                 photo_source = BufferedInputFile(payload, filename="teacher.jpg")
-            if len(text) <= 1024:
-                photo_msg = await app.bot.send_photo(
-                    chat_id, photo_source, caption=text,
-                    reply_markup=to_markup(scr.kb), parse_mode="HTML")
-                app.anchors[chat_id] = photo_msg.message_id
-                app.photo_anchors[chat_id] = photo_msg.message_id
-            else:
-                # Полная карточка остаётся отдельным редактируемым текстовым сообщением.
-                short_caption = "🧑‍🏫 Фото преподавателя"
-                photo_msg = await app.bot.send_photo(chat_id, photo_source, caption=short_caption)
-                msg = await app.bot.send_message(
-                    chat_id, text, reply_markup=to_markup(scr.kb), parse_mode="HTML")
-                app.anchors[chat_id] = msg.message_id
-                app.photo_anchors[chat_id] = photo_msg.message_id
+            photo_msg = await app.bot.send_photo(
+                chat_id, photo_source, caption=_teacher_photo_caption(text), parse_mode="HTML")
+            # Telegram не поддерживает Rich Messages как подпись к фото:
+            # отправляем оригинальный портрет отдельно, а карточку — нативным Rich Message.
+            msg = await _send_screen_message(
+                app.bot, chat_id, scr, reply_markup=to_markup(scr.kb))
+            app.anchors[chat_id] = msg.message_id
+            app.photo_anchors[chat_id] = photo_msg.message_id
             for stale in {old, old_photo, source.message_id if source is not None else None} - {
                     None, app.anchors[chat_id], app.photo_anchors[chat_id]}:
                 try:
