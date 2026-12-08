@@ -8,7 +8,7 @@ from types import SimpleNamespace as NS
 from app.config import Settings
 
 from aiogram.exceptions import TelegramBadRequest
-from app.bot import logic_admin, tg
+from app.bot import logic_admin, logic_find, tg
 from app.bot.core import Ctx, Screen
 from app.db.core import Database
 from app.db.repo import Repo
@@ -94,6 +94,23 @@ class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
         found = await repo.find_staff("иванов", "ии")
         self.assertEqual(len(found), 1)
         self.assertEqual(found[0]["photo_url"], "https://sgugit.ru/upload/ivanov.jpg")
+        await db.close()
+
+    async def test_teacher_lookup_screen_uses_saved_official_photo(self):
+        db = Database("sqlite:///:memory:")
+        await db.connect()
+        await migrate(db)
+        repo = Repo(db)
+        await repo.replace_directory([{
+            "name": "Иванов Иван Иванович",
+            "url": "https://sgugit.ru/sveden/employees/ivanov/",
+            "photo_url": "https://sgugit.ru/upload/ivanov.jpg",
+            "unit": "Кафедра математики",
+            "position": "Доцент",
+        }], [])
+        ctx = Ctx(repo, CFG, {"id": 99, "role": "student", "group_id": None})
+        screen = await logic_find.teacher_answer(ctx, "Иванов")
+        self.assertEqual(screen.photo_url, "https://sgugit.ru/upload/ivanov.jpg")
         await db.close()
 
     async def test_teacher_photo_url_is_persisted_in_directory(self):
