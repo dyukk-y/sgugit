@@ -731,13 +731,22 @@ def _looks_like_group_query(value: str) -> bool:
 
 def _parse_inline_lesson_query(raw: str, today: date) -> tuple[str, str, date, int | None]:
     """Разбирает «ИС-11 пара 2 завтра» и возвращает фильтр номера пары."""
-    match = re.search(r"\b(?:пара|пары)\s*№?\s*(\d{1,2})\b", raw, flags=re.I)
+    group_input = re.sub(r"^расписание\s+(?:группы\s+)?", "", raw.strip(), flags=re.I)
+    match = re.search(r"\b(?:пара|пары)\s*№?\s*(\d{1,2})\b", group_input, flags=re.I)
     lesson_num = int(match.group(1)) if match else None
-    cleaned = (raw[:match.start()] + " " + raw[match.end():]).strip() if match else raw
+    cleaned = (group_input[:match.start()] + " " + group_input[match.end():]).strip() if match else group_input
     group, mode, selected = _parse_inline_query(cleaned, today)
     if lesson_num is not None and mode == "choices":
         mode, selected = "day", today
     return group, mode, selected, lesson_num
+
+
+def _inline_teacher_query(raw: str) -> str:
+    """Удаляет разговорный префикс перед фамилией преподавателя."""
+    return re.sub(
+        r"^(?:расписание(?:\s+преподавателя)?|преподаватель|препод)\s+",
+        "", raw.strip(), flags=re.I,
+    ).strip()
 
 
 def _inline_teacher_photo_caption(text: str) -> str:
@@ -884,7 +893,7 @@ def build_router(app: App) -> Router:
             today = tu.now_local().date()
             group_query, mode, selected_day, lesson_num = _parse_inline_lesson_query(raw, today)
 
-            teacher_query = re.sub(r"^(?:преподаватель|препод)\s+", "", raw, flags=re.I).strip()
+            teacher_query = _inline_teacher_query(raw)
             explicit_teacher = teacher_query != raw
             # Коды учебных групп содержат номер (например, ИС-11). Обычную фамилию
             # нельзя отправлять в нечёткий поиск групп: он может перехватить запрос.
