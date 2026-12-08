@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+from difflib import SequenceMatcher
 import os
 from pathlib import Path
 from urllib.parse import quote
@@ -49,6 +50,35 @@ def _teacher_photo_url(name: str) -> str | None:
         "https://raw.githubusercontent.com/dyukk-y/sgugit/main/data/teacher_photos/"
         + quote(f"{clean_name}.jpg", safe="")
     )
+
+
+def _norm_surname(value: str) -> str:
+    return " ".join((value or "").lower().replace("ё", "е").split())
+
+
+def _possible_teacher_names(staff: list[dict], query: str, limit: int = 8) -> list[str]:
+    """Rank similar directory surnames as suggestions; never auto-select them."""
+    target = _norm_surname(query)
+    ranked: list[tuple[float, str]] = []
+    for row in staff:
+        surname = _norm_surname(row.get("surname", ""))
+        name = (row.get("name") or "").strip()
+        if not surname or not name:
+            continue
+        score = SequenceMatcher(None, target, surname).ratio()
+        if score >= 0.68:
+            ranked.append((score, name))
+    ranked.sort(key=lambda item: (-item[0], item[1].casefold()))
+    result: list[str] = []
+    seen: set[str] = set()
+    for _, name in ranked:
+        key = _norm_surname(name)
+        if key not in seen:
+            seen.add(key)
+            result.append(name)
+        if len(result) >= limit:
+            break
+    return result
 
 
 def _parse_query(query: str) -> tuple[str, str]:
@@ -131,14 +161,31 @@ async def teacher_answer(ctx: Ctx, query: str, day: date | None = None) -> Scree
     if not surname:
         return Screen("Назовите фамилию преподавателя, например: «где найти Иванова?».")
     repo = ctx.repo
-    staff = await repo.find_staff(surname, initials)
+    staff_candidates = await repo.find_staff(surname, initials)
+    # Поиск в справочнике умеет находить похожие фамилии, но выдавать их как
+    # точное совпадение нельзя: «Титаренко» не должен включать «Татаренкова».
+    staff = [s for s in staff_candidates if _norm_surname(s.get("surname", "")) == _norm_surname(surname)]
     d1 = tu.iso(ctx.today)
     d2 = tu.iso(ctx.today + timedelta(days=WINDOW_DAYS))
     lessons = await repo.teacher_lessons(surname, initials, d1, d2)
     if day is not None and not (d1 <= tu.iso(day) <= d2):
         lessons += await repo.teacher_lessons(surname, initials, tu.iso(day), tu.iso(day))
 
-    # отдельные люди: по справочнику и по расписанию
+    if not staff and not lessons:
+        # Для подсказок сравниваем запрос со всем справочником: близкая по
+        # написанию фамилия может не пройти узкий поиск find_staff.
+        directory_staff = await repo.db.fetchall("SELECT * FROM staff ORDER BY name")
+        names = _possible_teacher_names(directory_staff, surname)
+        if names:
+            options = "\n".join(f"• {fm.esc(name)}" for name in names)
+            more = "\nПоказаны наиболее похожие варианты." if len(names) == 8 else ""
+            return Screen(
+                f"Точное совпадение по фамилии «{fm.esc(surname.capitalize())}» не найдено. "
+                f"Возможно, вы имели в виду:\n{options}{more}\n\n"
+                "Отправьте фамилию нужного преподавателя полностью."
+            )
+
+    # отдельные люди: по точному совпадению в справочнике и по расписанию
     people: dict[tuple[str, str], dict] = {}
     for s in staff:
         people[(s["surname"], s["initials"])] = {"name": s["name"], "staff": s}
