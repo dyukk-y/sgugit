@@ -49,7 +49,7 @@ class TeacherPhotoRenderTests(unittest.TestCase):
 
                 kinds = [call[0] for call in bot.calls]
                 self.assertEqual(kinds[:2], ["photo", "rich"])
-                self.assertEqual(bot.calls[0][1], "🧑‍🏫 Фото преподавателя")
+                self.assertIn("Иванов Иван Иванович", bot.calls[0][1])
                 self.assertEqual(app.anchors[123], 12)
                 self.assertEqual(app.photo_anchors[123], 11)
 
