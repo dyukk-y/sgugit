@@ -321,6 +321,7 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
     if scr.photo_url and (
             scr.photo_url.startswith("https://sgugit.ru/") or
             scr.photo_url.startswith("https://www.sgugit.ru/")):
+        photo_msg = None
         try:
             if len(text) <= 1024:
                 photo_msg = await app.bot.send_photo(
@@ -345,6 +346,11 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
             return
         except TelegramAPIError as exc:
             # Недоступное фото не должно мешать отправке полной текстовой карточки.
+            if photo_msg is not None:
+                try:
+                    await app.bot.delete_message(chat_id, photo_msg.message_id)
+                except TelegramAPIError:
+                    pass
             log.warning("Не удалось отправить фото преподавателя %s: %s", chat_id, exc)
 
     try:
