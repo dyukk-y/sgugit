@@ -731,7 +731,7 @@ def _looks_like_group_query(value: str) -> bool:
 
 def _parse_inline_lesson_query(raw: str, today: date) -> tuple[str, str, date, int | None]:
     """Разбирает «ИС-11 пара 2 завтра» и возвращает фильтр номера пары."""
-    match = re.search(r"\\b(?:пара|пары)\\s*№?\\s*(\\d{1,2})\\b", raw, flags=re.I)
+    match = re.search(r"\b(?:пара|пары)\s*№?\s*(\d{1,2})\b", raw, flags=re.I)
     lesson_num = int(match.group(1)) if match else None
     cleaned = (raw[:match.start()] + " " + raw[match.end():]).strip() if match else raw
     group, mode, selected = _parse_inline_query(cleaned, today)

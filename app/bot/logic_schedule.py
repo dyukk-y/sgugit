@@ -455,10 +455,10 @@ async def answer_intent(ctx: Ctx, intent: Intent, gid: int, subgroup: int | None
         if intent.subject:
             title += f" · {fm.esc(intent.subject)}"
         return Screen(
-            f"<b>{title}</b>\\n"
-            f"🎓 <i>Ближайший зачёт/экзамен · {tu.fmt_date(session_day)}</i>\\n"
-            f"📅 <b>{tu.DAYS_FULL[day.weekday()]}, {tu.fmt_date(day)}</b>\\n"
-            + "\\n".join(fm._lesson_compact_lines(lesson)),
+            f"<b>{title}</b>\n"
+            f"🎓 <i>Ближайший зачёт/экзамен · {tu.fmt_date(session_day)}</i>\n"
+            f"📅 <b>{tu.DAYS_FULL[day.weekday()]}, {tu.fmt_date(day)}</b>\n"
+            + "\n".join(fm._lesson_compact_lines(lesson)),
             _lesson_kb(day) if allow_kb else None, rich=True)
 
     if name == "when_subject":
