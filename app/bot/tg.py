@@ -350,6 +350,8 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
                     headers={"User-Agent": "Mozilla/5.0 (compatible; SGUGiTScheduleBot/1.0)"}) as client:
                 response = await client.get(scr.photo_url)
                 response.raise_for_status()
+                if response.url.host not in ("sgugit.ru", "www.sgugit.ru"):
+                    raise ValueError("портрет перенаправлен на сторонний домен")
                 content_type = response.headers.get("content-type", "").split(";", 1)[0].lower()
                 payload = response.content
             if not content_type.startswith("image/") or not payload or len(payload) > MAX_UPLOAD:
@@ -376,7 +378,7 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
                 except TelegramAPIError:
                     pass
             return
-        except TelegramAPIError as exc:
+        except Exception as exc:  # noqa: BLE001 - ошибка загрузки фото не должна скрывать карточку
             # Недоступное фото не должно мешать отправке полной текстовой карточки.
             if photo_msg is not None:
                 try:
