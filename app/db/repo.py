@@ -1154,9 +1154,9 @@ class Repo:
             for s_ in staff:
                 surname, initials = name_parts(s_["name"])
                 if surname:
-                    rows.append((" ".join(s_["name"].split()), surname, initials, s_.get("unit", ""), s_.get("url", ""), s_.get("position", ""), now))
+                    rows.append((" ".join(s_["name"].split()), surname, initials, s_.get("unit", ""), s_.get("url", ""), s_.get("position", ""), s_.get("photo_url", ""), now))
             if rows:
-                await t.executemany("INSERT INTO staff (name, surname, initials, unit, url, position, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
+                await t.executemany("INSERT INTO staff (name, surname, initials, unit, url, position, photo_url, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
         self._known = None
 
     async def update_staff_positions(self, staff: list[dict]) -> int:
@@ -1183,16 +1183,19 @@ class Repo:
                         await t.execute(
                             "UPDATE staff SET position = ?, "
                             "unit = CASE WHEN ? <> '' THEN ? ELSE unit END, "
-                            "url = CASE WHEN ? <> '' THEN ? ELSE url END, updated_at = ? WHERE id = ?",
-                            (position, unit_name, unit_name, profile_url, profile_url, now, staff_id))
+                            "url = CASE WHEN ? <> '' THEN ? ELSE url END, "
+                            "photo_url = CASE WHEN ? <> '' THEN ? ELSE photo_url END, updated_at = ? WHERE id = ?",
+                            (position, unit_name, unit_name, profile_url, profile_url,
+                             item.get("photo_url") or "", item.get("photo_url") or "", now, staff_id))
                 else:
                     surname, initials = name_parts(name)
                     if not surname:
                         continue
                     await t.execute(
-                        "INSERT INTO staff (name, surname, initials, unit, url, position, updated_at) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                        (name, surname, initials, unit_name, profile_url, position, now),
+                        "INSERT INTO staff (name, surname, initials, unit, url, position, photo_url, updated_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        (name, surname, initials, unit_name, profile_url, position,
+                         item.get("photo_url") or "", now),
                     )
                     by_name[key] = []
                 changed += 1
