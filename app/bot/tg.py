@@ -302,7 +302,7 @@ async def safe_delete(message: Message | None) -> None:
 
 def _teacher_photo_caption(text: str) -> str:
     """Короткая подпись с именем преподавателя; полная карточка идёт отдельным экраном."""
-    first_line = re.split(r"\\r?\\n|\\\\n", text, maxsplit=1)[0].strip()
+    first_line = re.split(r"\r?\n|\\n", text, maxsplit=1)[0].strip()
     return first_line[:1024] or "🧑‍🏫 Преподаватель"
 
 
