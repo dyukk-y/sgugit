@@ -18,6 +18,14 @@ class FakeRepo:
         return []
 
 
+class FakeDB:
+    def __init__(self, rows):
+        self.rows = rows
+
+    async def fetchall(self, query):
+        return self.rows
+
+
 class TeacherSurnameMatchingTests(unittest.TestCase):
     def setUp(self):
         self.candidates = [
@@ -28,7 +36,9 @@ class TeacherSurnameMatchingTests(unittest.TestCase):
         ]
 
     def _ctx(self):
-        return NS(repo=FakeRepo(self.candidates), today=date(2026, 12, 8), now=datetime(2026, 12, 8, 12, 0))
+        repo = FakeRepo(self.candidates)
+        repo.db = FakeDB(self.candidates)
+        return NS(repo=repo, today=date(2026, 12, 8), now=datetime(2026, 12, 8, 12, 0))
 
     def test_exact_surname_does_not_include_similar_surname(self):
         result = asyncio.run(teacher_answer(self._ctx(), "Титаренко"))
@@ -36,7 +46,7 @@ class TeacherSurnameMatchingTests(unittest.TestCase):
         self.assertNotIn("Татаренкова", result.text)
 
     def test_non_exact_surname_returns_possible_variants_not_cards(self):
-        result = asyncio.run(teacher_answer(self._ctx(), "Титаренк"))
+        result = asyncio.run(teacher_answer(self._ctx(), "Татаренко"))
         self.assertIn("Возможно, вы имели в виду", result.text)
         self.assertIn("Татаренкова Людмила Ивановна", result.text)
         self.assertIn("Титаренко Алексей Александрович", result.text)
