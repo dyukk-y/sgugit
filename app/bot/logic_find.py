@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+from difflib import SequenceMatcher
 import os
 from pathlib import Path
 from urllib.parse import quote
@@ -55,14 +56,24 @@ def _norm_surname(value: str) -> str:
     return " ".join((value or "").lower().replace("ё", "е").split())
 
 
-def _possible_teacher_names(staff: list[dict], limit: int = 8) -> list[str]:
-    """Unique full names offered only when the query has no exact match."""
+def _possible_teacher_names(staff: list[dict], query: str, limit: int = 8) -> list[str]:
+    """Rank similar directory surnames as suggestions; never auto-select them."""
+    target = _norm_surname(query)
+    ranked: list[tuple[float, str]] = []
+    for row in staff:
+        surname = _norm_surname(row.get("surname", ""))
+        name = (row.get("name") or "").strip()
+        if not surname or not name:
+            continue
+        score = SequenceMatcher(None, target, surname).ratio()
+        if score >= 0.68:
+            ranked.append((score, name))
+    ranked.sort(key=lambda item: (-item[0], item[1].casefold()))
     result: list[str] = []
     seen: set[str] = set()
-    for row in staff:
-        name = (row.get("name") or "").strip()
+    for _, name in ranked:
         key = _norm_surname(name)
-        if name and key not in seen:
+        if key not in seen:
             seen.add(key)
             result.append(name)
         if len(result) >= limit:
@@ -160,8 +171,11 @@ async def teacher_answer(ctx: Ctx, query: str, day: date | None = None) -> Scree
     if day is not None and not (d1 <= tu.iso(day) <= d2):
         lessons += await repo.teacher_lessons(surname, initials, tu.iso(day), tu.iso(day))
 
-    if not staff and not lessons and staff_candidates:
-        names = _possible_teacher_names(staff_candidates)
+    if not staff and not lessons:
+        # Для подсказок сравниваем запрос со всем справочником: близкая по
+        # написанию фамилия может не пройти узкий поиск find_staff.
+        directory_staff = await repo.db.fetchall("SELECT * FROM staff ORDER BY name")
+        names = _possible_teacher_names(directory_staff, surname)
         if names:
             options = "\n".join(f"• {fm.esc(name)}" for name in names)
             more = "\nЕсть и другие варианты." if len(staff_candidates) > len(names) else ""
