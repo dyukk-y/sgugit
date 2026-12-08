@@ -58,6 +58,21 @@ def handler(router, kind, name): return next(f for f, _ in router.handlers[kind]
 
 @unittest.skipIf(REAL, "тест рассчитан на заглушку aiogram")
 class T(unittest.TestCase):
+    def test_teacher_portrait_branding_keeps_original_photo_intact(self):
+        from PIL import Image
+        source = Image.new("RGB", (240, 320), (23, 91, 147))
+        buf = __import__("io").BytesIO()
+        source.save(buf, format="PNG")
+
+        branded = tg._brand_teacher_photo(buf.getvalue())
+        result = Image.open(__import__("io").BytesIO(branded)).convert("RGB")
+
+        self.assertEqual(result.size[0], 240)
+        self.assertGreater(result.size[1], 320)
+        # Portrait area is copied at native dimensions, not stretched or covered.
+        self.assertEqual(result.getpixel((0, result.size[1] // 2)), (23, 91, 147))
+        self.assertEqual(result.getpixel((120, result.size[1] // 2)), (23, 91, 147))
+
     def test_private_and_callbacks(self):
         async def go():
             db = Database("sqlite:///:memory:"); await db.connect(); await migrate(db); repo = Repo(db); await repo.load_settings()
