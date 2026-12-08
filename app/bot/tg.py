@@ -372,9 +372,14 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
                     pass
             log.warning("Не удалось отправить локальное фото преподавателя %s: %s", chat_id, exc)
 
-    if scr.photo_url and (
-            scr.photo_url.startswith("https://sgugit.ru/") or
-            scr.photo_url.startswith("https://www.sgugit.ru/")):
+    allowed_photo_url = (
+        scr.photo_url.startswith("https://sgugit.ru/") or
+        scr.photo_url.startswith("https://www.sgugit.ru/") or
+        (scr.photo_url.startswith(
+            "https://raw.githubusercontent.com/dyukk-y/sgugit/main/data/teacher_photos/"
+        ) and scr.photo_url.lower().endswith(".jpg"))
+    ) if scr.photo_url else False
+    if scr.photo_url and allowed_photo_url:
         photo_msg = None
         try:
             if len(text) <= 1024:
