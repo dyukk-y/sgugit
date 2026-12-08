@@ -276,9 +276,10 @@ async def _send_screen_message(bot: Bot, chat_id: int, scr: Screen,
                              reply_markup=None, reply_parameters=None) -> Message:
     """Отправляет экран в Rich Messages с безопасным HTML-fallback."""
     text = scr.text if scr.html_content else scr.text[:MAX_TEXT]
-    if scr.rich:
+    rich_sender = getattr(bot, "send_rich_message", None)
+    if scr.rich and callable(rich_sender):
         try:
-            return await bot.send_rich_message(
+            return await rich_sender(
                 chat_id=chat_id, rich_message=InputRichMessage(html=schedule_rich_html(text)),
                 reply_markup=reply_markup, reply_parameters=reply_parameters)
         except TelegramAPIError as e:
