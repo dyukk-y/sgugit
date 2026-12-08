@@ -423,8 +423,19 @@ async def deliver_side_effects(app: App, chat_id: int, out: Out) -> None:
     for uid, scr in out.notify:
         await app.sender.enqueue(uid, scr)
     for uid, scr, delay in out.notify_timed:
+        text = scr.text if scr.html_content else scr.text[:MAX_TEXT]
+        markup = to_markup(scr.kb)
         try:
-            msg = await app.bot.send_message(uid, scr.text[:MAX_TEXT], reply_markup=to_markup(scr.kb), parse_mode="HTML")
+            if scr.rich:
+                try:
+                    msg = await app.bot.send_rich_message(
+                        chat_id=uid, rich_message=InputRichMessage(html=schedule_rich_html(text)),
+                        reply_markup=markup)
+                except TelegramAPIError as e:
+                    log.debug("Rich timed notification недоступно, используем HTML: %s", e)
+                    msg = await app.bot.send_message(uid, text, reply_markup=markup, parse_mode="HTML")
+            else:
+                msg = await app.bot.send_message(uid, text, reply_markup=markup, parse_mode="HTML")
         except TelegramBadRequest as e:
             if _is(e, "can't parse entities"):
                 log.exception("Не удалось разобрать HTML уведомления для пользователя %s", uid)
