@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 import unittest
 from types import SimpleNamespace as NS
 
@@ -113,7 +114,7 @@ class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             photo = Path(tmp) / "Иванов Иван Иванович.jpg"
             photo.write_bytes(b"original-photo")
-            with unittest.mock.patch.dict(os.environ, {"TEACHER_PHOTO_DIR": tmp}):
+            with patch.dict(os.environ, {"TEACHER_PHOTO_DIR": tmp}):
                 ctx = Ctx(repo, CFG, {"id": 99, "role": "student", "group_id": None})
                 screen = await logic_find.teacher_answer(ctx, "Иванов")
             self.assertEqual(screen.photo_path, str(photo))
