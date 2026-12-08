@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+import json
+import os
+from pathlib import Path
 
 from app import timeutil as tu
 from app.bot.core import Ctx, Screen
@@ -9,6 +12,23 @@ from app.db.repo import name_parts, same_person, split_teachers
 from app.services import format as fm
 
 WINDOW_DAYS = 14
+_PHOTO_MANIFEST_PATH = Path(__file__).resolve().parents[2] / "data" / "teacher_photos_manifest.json"
+
+
+def _teacher_photo_path(name: str) -> str | None:
+    """Return a local portrait only when the uploaded asset manifest explicitly contains it."""
+    try:
+        manifest = json.loads(_PHOTO_MANIFEST_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    filename = manifest.get(name)
+    if not isinstance(filename, str) or Path(filename).name != filename:
+        return None
+    photo_dir = Path(os.environ.get(
+        "TEACHER_PHOTO_DIR", str(_PHOTO_MANIFEST_PATH.parent / "teacher_photos")
+    )).expanduser()
+    path = photo_dir / filename
+    return str(path) if path.is_file() else None
 
 
 def _parse_query(query: str) -> tuple[str, str]:
@@ -113,7 +133,7 @@ async def teacher_answer(ctx: Ctx, query: str, day: date | None = None) -> Scree
     # у людей без записи в справочнике пытаемся найти себя по расписанию, и наоборот
     items = list(people.items())
     blocks: list[str] = []
-    photo_url = ""
+    photo_path = None
     for key, info in items[:4]:
         mine = _teacher_lessons(lessons, key)
         staff_row = info["staff"]
@@ -121,11 +141,10 @@ async def teacher_answer(ctx: Ctx, query: str, day: date | None = None) -> Scree
             match = [s for s in staff if same_person((s["surname"], s["initials"]), key)]
             staff_row = match[0] if match else None
         position = (staff_row.get("position") or "").strip() if staff_row else ""
-        candidate_photo = (staff_row or {}).get("photo_url") or ""
-        if len(items) == 1 and isinstance(candidate_photo, str) and (
-                candidate_photo.startswith("https://sgugit.ru/") or
-                candidate_photo.startswith("https://www.sgugit.ru/")):
-            photo_url = candidate_photo
+        if len(items) == 1:
+            # Используем только портрет из переданного пользователем архива.
+            # Если его нет в манифесте или на диске — карточка остаётся текстовой.
+            photo_path = _teacher_photo_path(info["name"])
         name_value = fm.esc(info["name"])
         profile_url = (staff_row or {}).get("url") or ""
         if profile_url.startswith("https://sgugit.ru/"):
@@ -142,4 +161,4 @@ async def teacher_answer(ctx: Ctx, query: str, day: date | None = None) -> Scree
         head = "Нашёл нескольких с такой фамилией, уточните инициалы:\n\n"
     if len(items) > 4:
         blocks.append(f"…и ещё {len(items) - 4}. Уточните инициалы.")
-    return Screen((head + "\n\n".join(blocks))[:3800], rich=True, photo_url=photo_url or None)
+    return Screen((head + "\n\n".join(blocks))[:3800], rich=True, photo_path=photo_path)
