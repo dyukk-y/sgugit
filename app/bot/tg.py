@@ -19,7 +19,7 @@ import httpx
 from aiogram import BaseMiddleware, Bot, F, Router
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
 from aiogram.types import (BufferedInputFile, CallbackQuery, ChatMemberUpdated, InlineKeyboardButton,
-                           InlineKeyboardMarkup, Message, ReplyParameters, InlineQuery, InlineQueryResultArticle, InlineQueryResultPhoto, InputTextMessageContent, InputRichMessage)
+                           InlineKeyboardMarkup, Message, ReplyParameters, InlineQuery, InlineQueryResultArticle, InlineQueryResultPhoto, InputTextMessageContent, InputRichMessage,\n                           InputMediaPhoto, InputRichMessageMedia)
 
 from app.bot import logic_chat, router as logic_router, runtime
 from app.bot.core import Btn, Ctx, Kb, Out, Screen
@@ -323,6 +323,29 @@ async def _send_screen_message(bot: Bot, chat_id: int, scr: Screen,
     return await bot.send_message(chat_id, text, parse_mode="HTML", **send_kwargs)
 
 
+async def _send_teacher_photo_message(bot: Bot, chat_id: int, photo, text: str,
+                                    markup, rich: bool) -> Message:
+    """Отправляет портрет и карточку одним сообщением, сохраняя Rich Messages."""
+    rich_sender = getattr(bot, "send_rich_message", None)
+    if rich and callable(rich_sender):
+        rich_html = schedule_rich_html(text)
+        rich_html = f'<img src="tg://photo?id=teacher_photo"/>\\n{rich_html}'
+        rich_message = InputRichMessage(
+            html=rich_html,
+            media=[InputRichMessageMedia(
+                id="teacher_photo", media=InputMediaPhoto(media=photo)
+            )],
+        )
+        try:
+            return await rich_sender(
+                chat_id=chat_id, rich_message=rich_message, reply_markup=markup)
+        except TelegramAPIError as exc:
+            log.warning("Не удалось отправить Rich Messages с фото преподавателя %s: %s",
+                        chat_id, exc)
+    return await bot.send_photo(
+        chat_id, photo, caption=text, parse_mode="HTML", reply_markup=markup)
+
+
 async def _edit(app: App, chat_id: int, message_id: int, scr: Screen) -> bool:
     text = scr.text if scr.html_content else scr.text[:MAX_TEXT]
     markup = to_markup(scr.kb)
@@ -378,10 +401,9 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
                 raise ValueError("локальный портрет пустой или превышает лимит Telegram")
             filename = scr.photo_path.rsplit("/", 1)[-1]
             photo = BufferedInputFile(payload, filename=filename)
-            # Карточка, фото и клавиатура отправляются одним сообщением.
-            photo_msg = await app.bot.send_photo(
-                chat_id, photo, caption=text, parse_mode="HTML",
-                reply_markup=to_markup(scr.kb))
+            # Фото встраивается в Rich Message: сохраняются новый стиль и единая клавиатура.
+            photo_msg = await _send_teacher_photo_message(
+                app.bot, chat_id, photo, text, to_markup(scr.kb), scr.rich)
             app.anchors[chat_id] = photo_msg.message_id
             app.photo_anchors.pop(chat_id, None)
             for stale in {old, old_photo, source.message_id if source is not None else None} - {
@@ -414,10 +436,9 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
                     "https://raw.githubusercontent.com/dyukk-y/sgugit/main/data/teacher_photos/"):
                 payload = await _github_teacher_photo(scr.photo_url)
                 photo_source = BufferedInputFile(payload, filename="teacher.jpg")
-            # Карточка, фото и клавиатура отправляются одним сообщением.
-            photo_msg = await app.bot.send_photo(
-                chat_id, photo_source, caption=text, parse_mode="HTML",
-                reply_markup=to_markup(scr.kb))
+            # Фото встраивается в Rich Message: сохраняются новый стиль и единая клавиатура.
+            photo_msg = await _send_teacher_photo_message(
+                app.bot, chat_id, photo_source, text, to_markup(scr.kb), scr.rich)
             app.anchors[chat_id] = photo_msg.message_id
             app.photo_anchors.pop(chat_id, None)
             for stale in {old, old_photo, source.message_id if source is not None else None} - {
