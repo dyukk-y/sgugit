@@ -508,6 +508,25 @@ class Repo:
             "FROM session_events WHERE group_id = ? AND day >= ? ORDER BY day, COALESCE(start_t, ''), subject LIMIT ?",
             gid, from_day, limit)
 
+    async def session_start_day(self, gid: int, from_day: str, subgroup: int | None = None) -> str | None:
+        """Первая дата зачёта/экзамена в предстоящей сессии по расписанию и импорту."""
+        imported = await self.db.fetchone(
+            "SELECT MIN(day) AS day FROM session_events WHERE group_id = ? AND day >= ? "
+            "AND (subgroup IS NULL OR ? IS NULL OR subgroup = ?)",
+            gid, from_day, subgroup, subgroup)
+        candidates = [imported["day"]] if imported and imported.get("day") else []
+        lessons = await self.db.fetchall(
+            "SELECT day, kind, subgroup FROM lessons WHERE group_id = ? AND day >= ? ORDER BY day",
+            gid, from_day)
+        session_kinds = ("экзамен", "зачет", "дифференц", "консультац", "аттестация")
+        for lesson in lessons:
+            if subgroup is not None and lesson.get("subgroup") not in (None, subgroup):
+                continue
+            kind = (lesson.get("kind") or "").casefold().replace("ё", "е")
+            if any(token in kind for token in session_kinds):
+                candidates.append(lesson["day"])
+        return min(candidates) if candidates else None
+
     async def next_lessons(self, gid: int, from_day: str, days: int = 21, subgroup: int | None = None) -> list[dict]:
         d2 = iso(date.fromisoformat(from_day) + timedelta(days=days))
         return await self.lessons_range(gid, from_day, d2, subgroup)
