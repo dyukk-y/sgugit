@@ -17,7 +17,7 @@ from typing import Any
 from aiogram import BaseMiddleware, Bot, F, Router
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
 from aiogram.types import (BufferedInputFile, CallbackQuery, ChatMemberUpdated, InlineKeyboardButton,
-                           InlineKeyboardMarkup, Message, ReplyParameters, InlineQuery, InlineQueryResultArticle, InputTextMessageContent, InputRichMessage)
+                           InlineKeyboardMarkup, Message, ReplyParameters, InlineQuery, InlineQueryResultArticle, InlineQueryResultPhoto, InputTextMessageContent, InputRichMessage)
 
 from app.bot import logic_chat, router as logic_router, runtime
 from app.bot.core import Btn, Ctx, Kb, Out, Screen
@@ -729,6 +729,17 @@ def _looks_like_group_query(value: str) -> bool:
     return bool(re.fullmatch(r"[A-Za-zА-Яа-яЁё]{1,8}[- ]?\d{1,4}(?:[. -]\d{1,3})?", value.strip()))
 
 
+def _parse_inline_lesson_query(raw: str, today: date) -> tuple[str, str, date, int | None]:
+    """Разбирает «ИС-11 пара 2 завтра» и возвращает фильтр номера пары."""
+    match = re.search(r"\\b(?:пара|пары)\\s*№?\\s*(\\d{1,2})\\b", raw, flags=re.I)
+    lesson_num = int(match.group(1)) if match else None
+    cleaned = (raw[:match.start()] + " " + raw[match.end():]).strip() if match else raw
+    group, mode, selected = _parse_inline_query(cleaned, today)
+    if lesson_num is not None and mode == "choices":
+        mode, selected = "day", today
+    return group, mode, selected, lesson_num
+
+
 def _teacher_result_id(name: str) -> str:
     """Stable ASCII inline-result ID within Telegram's 64-byte limit."""
     digest = hashlib.sha1(name.casefold().encode("utf-8")).hexdigest()[:20]
@@ -834,7 +845,7 @@ def build_router(app: App) -> Router:
         async def inline_schedule(query: InlineQuery) -> None:
             raw = (query.query or "").strip()
             today = tu.now_local().date()
-            group_query, mode, selected_day = _parse_inline_query(raw, today)
+            group_query, mode, selected_day, lesson_num = _parse_inline_lesson_query(raw, today)
 
             teacher_query = re.sub(r"^(?:преподаватель|препод)\s+", "", raw, flags=re.I).strip()
             explicit_teacher = teacher_query != raw
@@ -863,14 +874,25 @@ def build_router(app: App) -> Router:
                              or "не нашёл ни в расписании, ни в справочнике" in teacher_text)
                 if not not_found:
                     clean_name = teacher_input or teacher_query or raw
-                    result = InlineQueryResultArticle(
+                    article = InlineQueryResultArticle(
                         id=_teacher_result_id(clean_name),
                         title=f"👨‍🏫 {clean_name[:55]}",
-                        description="Преподаватель · ближайшая пара · аудитория и подразделение",
+                        description="Преподаватель · расписание, аудитория и подразделение",
                         input_message_content=InputTextMessageContent(
                             message_text=_inline_pretty_schedule(teacher_text),
                             parse_mode="HTML", disable_web_page_preview=True))
-                    await _answer_inline_query(query, [result])
+                    teacher_results = [article]
+                    photo_url = teacher_screen.photo_url
+                    if isinstance(photo_url, str) and photo_url.startswith(("https://sgugit.ru/", "https://www.sgugit.ru/")):
+                        teacher_results.insert(0, InlineQueryResultPhoto(
+                            id=_teacher_result_id(clean_name + "-photo"),
+                            photo_url=photo_url,
+                            thumbnail_url=photo_url,
+                            title=f"🧑‍🏫 {clean_name[:55]}",
+                            description="Фотография преподавателя и краткая карточка",
+                            caption=f"<b>{fm.esc(clean_name)}</b>\\n📚 Преподаватель СГУГиТ",
+                            parse_mode="HTML"))
+                    await _answer_inline_query(query, teacher_results)
                     return
 
             # Нечёткий поиск групп выполняем только для строк, похожих на код группы.
@@ -937,6 +959,8 @@ def build_router(app: App) -> Router:
                                 body = "\n".join(parts)
                     else:
                         lessons = [l for l in week_lessons if l["day"] == tu.iso(day)]
+                        if lesson_num is not None:
+                            lessons = [l for l in lessons if int(l.get("num") or 0) == lesson_num]
                         body = fm.day_text(day, lessons, group_name=title)
                         if day == today:
                             current, upcoming = fm.now_status(lessons, tu.now_local())
@@ -951,7 +975,8 @@ def build_router(app: App) -> Router:
                     body = _inline_pretty_schedule(body)
                     count = len(lessons)
                     built.append(InlineQueryResultArticle(
-                        id=f"g{gid}-{view}-{tu.iso(day)}", title=f"{title} · {label}",
+                        id=f"g{gid}-{view}-{tu.iso(day)}" + (f"-p{lesson_num}" if lesson_num is not None else ""),
+                        title=f"{title} · " + (f"пара {lesson_num} · {label}" if lesson_num is not None else label),
                         description=(f"{count} занятий · нажмите, чтобы отправить" if count else
                                      "Занятий нет · нажмите, чтобы отправить"),
                         input_message_content=InputTextMessageContent(

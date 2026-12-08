@@ -8,6 +8,7 @@ from app.bot.tg import (
     _inline_pretty_schedule,
     _looks_like_group_query,
     _parse_inline_query,
+    _parse_inline_lesson_query,
     _teacher_result_id,
 )
 
@@ -47,6 +48,14 @@ class InlineQueryParsingTests(unittest.TestCase):
                          ("ИС-11", "day", date(2026, 11, 16)))
         self.assertEqual(_parse_inline_query("ИС-11 пт", self.today),
                          ("ИС-11", "day", self.today))
+
+    def test_specific_lesson_query_with_date(self):
+        self.assertEqual(_parse_inline_lesson_query("ИС-11 пара 2 завтра", self.today),
+                         ("ИС-11", "day", date(2026, 11, 14), 2))
+
+    def test_specific_lesson_query_defaults_to_today(self):
+        self.assertEqual(_parse_inline_lesson_query("ИС-11 пара №2", self.today),
+                         ("ИС-11", "day", self.today, 2))
 
     def test_unknown_last_word_is_part_of_group_query(self):
         self.assertEqual(_parse_inline_query("ИС-11 корпус", self.today),

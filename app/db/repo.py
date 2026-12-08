@@ -510,19 +510,23 @@ class Repo:
 
     async def session_start_day(self, gid: int, from_day: str, subgroup: int | None = None) -> str | None:
         """Первая дата зачёта/экзамена в предстоящей сессии по расписанию и импорту."""
-        imported = await self.db.fetchone(
-            "SELECT MIN(day) AS day FROM session_events WHERE group_id = ? AND day >= ? "
-            "AND (subgroup IS NULL OR ? IS NULL OR subgroup = ?)",
+        imported = await self.db.fetchall(
+            "SELECT day, kind FROM session_events WHERE group_id = ? AND day >= ? "
+            "AND (subgroup IS NULL OR ? IS NULL OR subgroup = ?) ORDER BY day",
             gid, from_day, subgroup, subgroup)
-        candidates = [imported["day"]] if imported and imported.get("day") else []
+        assessment_kinds = ("экзамен", "зачет", "дифференц", "аттестация")
+        candidates = [
+            row["day"] for row in imported
+            if any(token in (row.get("kind") or "").casefold().replace("ё", "е")
+                   for token in assessment_kinds)
+        ]
         end_day = iso(date.fromisoformat(from_day) + timedelta(days=365))
         lessons = await self.lessons_range(gid, from_day, end_day, subgroup)
-        session_kinds = ("экзамен", "зачет", "дифференц", "консультац", "аттестация")
         for lesson in lessons:
             if lesson.get("cancelled"):
                 continue
             kind = (lesson.get("kind") or "").casefold().replace("ё", "е")
-            if any(token in kind for token in session_kinds):
+            if any(token in kind for token in assessment_kinds):
                 candidates.append(lesson["day"])
         return min(candidates) if candidates else None
 

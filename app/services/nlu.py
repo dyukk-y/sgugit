@@ -331,6 +331,9 @@ def detect_intent(text: str, today: date, catalog: list[tuple[str, str]] | None 
         return mk("changes")
     if subject and any(x.startswith("последн") for x in toks) and (has_par or lesson_kind):
         return mk("last_subject")
+    if (has_par and "перед" in toks
+            and any(x.startswith(("сесси", "зачет", "экзамен")) for x in toks)):
+        return mk("last_subject")
     if any(x.startswith(("экзамен", "зачет", "сесси", "консультац")) for x in toks):
         return mk("exam")
     # Не принимаем любое слово «задача/задание» за вопрос о домашней работе:
@@ -342,7 +345,10 @@ def detect_intent(text: str, today: date, catalog: list[tuple[str, str]] | None 
     )
     if hw_question:
         return mk("hw")
-    if teacher_q and any(x in _TEACHER_TRIGGERS or x.startswith(("препод", "лектор")) for x in toks):
+    if teacher_q and (
+            any(x in _TEACHER_TRIGGERS or x.startswith(("препод", "лектор")) for x in toks)
+            or (explicit and ("расписание" in toks or has_par or len(toks) <= 3) and not subject)
+    ):
         return mk("find_teacher")
     if any(x.startswith("недел") for x in toks) and (has_par or "расписан" in t or "что" in toks or "какие" in toks
                                                         or week_shift is not None):
