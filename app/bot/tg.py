@@ -340,16 +340,31 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
             scr.photo_url.startswith("https://www.sgugit.ru/")):
         photo_msg = None
         try:
+            # Не просим Telegram скачивать картинку с сайта напрямую: сайт может
+            # ограничивать внешние запросы. Загружаем официальный портрет сами
+            # и передаём Telegram как обычный файл.
+            import httpx
+
+            async with httpx.AsyncClient(
+                    follow_redirects=True, timeout=15,
+                    headers={"User-Agent": "Mozilla/5.0 (compatible; SGUGiTScheduleBot/1.0)"}) as client:
+                response = await client.get(scr.photo_url)
+                response.raise_for_status()
+                content_type = response.headers.get("content-type", "").split(";", 1)[0].lower()
+                payload = response.content
+            if not content_type.startswith("image/") or not payload or len(payload) > MAX_UPLOAD:
+                raise ValueError("официальная страница не вернула допустимое изображение")
+            photo = BufferedInputFile(payload, filename="teacher-photo")
             if len(text) <= 1024:
                 photo_msg = await app.bot.send_photo(
-                    chat_id, scr.photo_url, caption=text,
+                    chat_id, photo, caption=text,
                     reply_markup=to_markup(scr.kb), parse_mode="HTML")
                 app.anchors[chat_id] = photo_msg.message_id
                 app.photo_anchors[chat_id] = photo_msg.message_id
             else:
                 # Полная карточка остаётся отдельным редактируемым текстовым сообщением.
                 short_caption = "🧑‍🏫 Фото преподавателя"
-                photo_msg = await app.bot.send_photo(chat_id, scr.photo_url, caption=short_caption)
+                photo_msg = await app.bot.send_photo(chat_id, photo, caption=short_caption)
                 msg = await app.bot.send_message(
                     chat_id, text, reply_markup=to_markup(scr.kb), parse_mode="HTML")
                 app.anchors[chat_id] = msg.message_id
