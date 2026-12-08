@@ -163,11 +163,11 @@ async def teacher_answer(ctx: Ctx, query: str, day: date | None = None) -> Scree
     if not staff and not lessons and staff_candidates:
         names = _possible_teacher_names(staff_candidates)
         if names:
-            options = "\\n".join(f"• {fm.esc(name)}" for name in names)
-            more = "\\nЕсть и другие варианты." if len(staff_candidates) > len(names) else ""
+            options = "\n".join(f"• {fm.esc(name)}" for name in names)
+            more = "\nЕсть и другие варианты." if len(staff_candidates) > len(names) else ""
             return Screen(
                 f"Точное совпадение по фамилии «{fm.esc(surname.capitalize())}» не найдено. "
-                f"Возможно, вы имели в виду:\\n{options}{more}\\n\\n"
+                f"Возможно, вы имели в виду:\n{options}{more}\n\n"
                 "Отправьте фамилию нужного преподавателя полностью."
             )
 
