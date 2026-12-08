@@ -26,6 +26,11 @@ class T(unittest.TestCase):
         self.assertEqual(d.parse_teacher_page(CARD_A, "https://sgugit.ru/teachers/krylov-aa/"), ("Кафедра геодезии", "https://sgugit.ru/struct/geodesy/"))
         self.assertEqual(d.parse_teacher_position(CARD_A), "Доцент")
         self.assertEqual(d.parse_teacher_position(CARD_B), "")
+        photo_html = '<html><body><div class="teacher-card"><h1>Крылов Андрей Андреевич</h1><img class="teacher-photo" src="/upload/teachers/krylov.jpg" alt="Фото преподавателя"></div></body></html>'
+        self.assertEqual(d.parse_teacher_photo(photo_html, "https://sgugit.ru/teachers/krylov/"),
+                         "https://sgugit.ru/upload/teachers/krylov.jpg")
+        external_photo = '<html><body><div><h1>Крылов Андрей Андреевич</h1><img src="https://example.com/photo.jpg"></div></body></html>'
+        self.assertEqual(d.parse_teacher_photo(external_photo, "https://sgugit.ru/teachers/krylov/"), "")
         self.assertEqual(d.parse_teacher_page(CARD_B, "https://x/")[0], "Кафедра высшей математики")
         self.assertEqual(d.parse_teacher_page(CARD_C, "https://x/")[0], "Институт геодезии и менеджмента")
         self.assertEqual(d.parse_teacher_page("<html><body>пусто</body></html>", "https://x/"), ("", ""))
