@@ -167,7 +167,7 @@ async def handle_text(ctx: Ctx, text: str, text_html: str | None = None) -> Out:
             int(group_row["id"]), None,
         )
         if answer is not None:
-            answer.text = f"🎓 <b>Группа {fm.esc(group_row['name'])}</b>\\n" + answer.text
+            answer.text = f"🎓 <b>Группа {fm.esc(group_row['name'])}</b>\n" + answer.text
             if answer.kb is None:
                 answer.kb = [[home_btn()]]
             return Out(screen=answer)
