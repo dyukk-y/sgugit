@@ -438,6 +438,13 @@ async def answer_intent(ctx: Ctx, intent: Intent, gid: int, subgroup: int | None
         rows = await repo.lessons_range(gid, tu.iso(start_day), tu.iso(end_day), subgroup)
         matches = [lesson for lesson in rows if not lesson.get("cancelled")
                    and (not intent.subject or lesson["subject"].casefold() == intent.subject.casefold())]
+        if intent.lesson_kind in (None, "пара"):
+            assessment_tokens = ("экзамен", "зачет", "дифференц", "аттестация", "консультац")
+            matches = [
+                lesson for lesson in matches
+                if not any(token in (lesson.get("kind") or "").casefold().replace("ё", "е")
+                           for token in assessment_tokens)
+            ]
         if intent.lesson_kind and intent.lesson_kind != "пара":
             stems = {
                 "лекция": ("лекц",), "практика": ("практ",), "семинар": ("семинар",),
