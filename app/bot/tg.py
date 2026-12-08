@@ -300,6 +300,8 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
     scr = out.screen
     if scr is None:
         return
+    if not hasattr(app, "photo_anchors"):
+        app.photo_anchors = {}
     old = app.anchors.get(chat_id)
     old_photo = app.photo_anchors.get(chat_id)
     target = None
