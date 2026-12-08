@@ -329,7 +329,7 @@ async def _send_teacher_photo_message(bot: Bot, chat_id: int, photo, text: str,
     rich_sender = getattr(bot, "send_rich_message", None)
     if rich and callable(rich_sender):
         rich_html = schedule_rich_html(text)
-        rich_html = f'<img src="tg://photo?id=teacher_photo"/>\\n{rich_html}'
+        rich_html = f'<img src="tg://photo?id=teacher_photo"/>\n{rich_html}'
         rich_message = InputRichMessage(
             html=rich_html,
             media=[InputRichMessageMedia(
