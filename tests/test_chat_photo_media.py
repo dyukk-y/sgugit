@@ -3,6 +3,8 @@ import asyncio
 import os
 import sys
 import unittest
+import io
+from unittest.mock import AsyncMock, patch
 from types import SimpleNamespace as NS
 
 from app.config import Settings
@@ -141,10 +143,18 @@ class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
         app = NS(bot=bot, anchors={}, photo_anchors={})
         screen = Screen("<b>Иванов Иван Иванович</b>\\nДоцент\\nМатематика · 10:00",
                         photo_url="https://sgugit.ru/upload/teacher.jpg")
-        await tg.render(app, 123, NS(screen=screen, new_message=False))
+        from PIL import Image
+        image = Image.new("RGB", (240, 320), (30, 80, 120))
+        payload = io.BytesIO()
+        image.save(payload, format="PNG")
+        response = NS(url=NS(host="sgugit.ru"), headers={"content-type": "image/png"},
+                      content=payload.getvalue(), raise_for_status=lambda: None)
+        with patch("httpx.AsyncClient") as client_factory:
+            client_factory.return_value.__aenter__.return_value.get = AsyncMock(return_value=response)
+            await tg.render(app, 123, NS(screen=screen, new_message=False))
         self.assertEqual(len(bot.photos), 1)
         self.assertEqual(bot.photos[0][0], 123)
-        self.assertEqual(bot.photos[0][1], "https://sgugit.ru/upload/teacher.jpg")
+        self.assertEqual(bot.photos[0][1].filename, "teacher-photo.png")
         self.assertIn("Иванов Иван Иванович", bot.photos[0][2])
         self.assertEqual(bot.photos[0][3], "HTML")
         self.assertEqual(app.anchors[123], 77)
@@ -155,7 +165,15 @@ class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
         app = NS(bot=bot, anchors={}, photo_anchors={})
         screen = Screen("<b>Иванов</b> " + ("Описание " * 150), rich=False,
                         photo_url="https://sgugit.ru/upload/teacher.jpg")
-        await tg.render(app, 123, NS(screen=screen, new_message=False))
+        from PIL import Image
+        image = Image.new("RGB", (240, 320), (30, 80, 120))
+        payload = io.BytesIO()
+        image.save(payload, format="PNG")
+        response = NS(url=NS(host="sgugit.ru"), headers={"content-type": "image/png"},
+                      content=payload.getvalue(), raise_for_status=lambda: None)
+        with patch("httpx.AsyncClient") as client_factory:
+            client_factory.return_value.__aenter__.return_value.get = AsyncMock(return_value=response)
+            await tg.render(app, 123, NS(screen=screen, new_message=False))
         self.assertEqual(len(bot.photos), 1)
         self.assertEqual(len(bot.messages), 1)
         self.assertIn("Описание", bot.messages[0][1])
@@ -175,7 +193,11 @@ class ChatPhotoTests(unittest.IsolatedAsyncioTestCase):
         app = NS(bot=bot, anchors={}, photo_anchors={})
         screen = Screen("<b>Иванов Иван Иванович</b>", rich=False,
                         photo_url="https://sgugit.ru/upload/missing.jpg")
-        await tg.render(app, 123, NS(screen=screen, new_message=False))
+        response = NS(url=NS(host="sgugit.ru"), headers={"content-type": "image/jpeg"},
+                      content=b"", raise_for_status=lambda: (_ for _ in ()).throw(ValueError("404")))
+        with patch("httpx.AsyncClient") as client_factory:
+            client_factory.return_value.__aenter__.return_value.get = AsyncMock(return_value=response)
+            await tg.render(app, 123, NS(screen=screen, new_message=False))
         self.assertEqual(bot.photos, [])
         self.assertEqual(bot.messages[0][1], "<b>Иванов Иван Иванович</b>")
         self.assertEqual(app.anchors[123], 78)
