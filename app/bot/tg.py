@@ -300,12 +300,6 @@ async def safe_delete(message: Message | None) -> None:
         pass
 
 
-def _teacher_photo_caption(text: str) -> str:
-    """Короткая подпись с именем преподавателя; полная карточка идёт отдельным экраном."""
-    first_line = re.split(r"\r?\n|\\n", text, maxsplit=1)[0].strip()
-    return first_line[:1024] or "🧑‍🏫 Преподаватель"
-
-
 async def _send_screen_message(bot: Bot, chat_id: int, scr: Screen,
                              reply_markup=None, reply_parameters=None) -> Message:
     """Отправляет экран в Rich Messages с безопасным HTML-fallback."""
@@ -384,16 +378,14 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
                 raise ValueError("локальный портрет пустой или превышает лимит Telegram")
             filename = scr.photo_path.rsplit("/", 1)[-1]
             photo = BufferedInputFile(payload, filename=filename)
+            # Карточка, фото и клавиатура отправляются одним сообщением.
             photo_msg = await app.bot.send_photo(
-                chat_id, photo, caption=_teacher_photo_caption(text), parse_mode="HTML")
-            # Telegram не поддерживает Rich Messages как подпись к фото:
-            # отправляем оригинальный портрет отдельно, а карточку — нативным Rich Message.
-            msg = await _send_screen_message(
-                app.bot, chat_id, scr, reply_markup=to_markup(scr.kb))
-            app.anchors[chat_id] = msg.message_id
-            app.photo_anchors[chat_id] = photo_msg.message_id
+                chat_id, photo, caption=text, parse_mode="HTML",
+                reply_markup=to_markup(scr.kb))
+            app.anchors[chat_id] = photo_msg.message_id
+            app.photo_anchors.pop(chat_id, None)
             for stale in {old, old_photo, source.message_id if source is not None else None} - {
-                    None, app.anchors[chat_id], app.photo_anchors[chat_id]}:
+                    None, photo_msg.message_id}:
                 try:
                     await app.bot.delete_message(chat_id, stale)
                 except TelegramAPIError:
@@ -422,16 +414,14 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
                     "https://raw.githubusercontent.com/dyukk-y/sgugit/main/data/teacher_photos/"):
                 payload = await _github_teacher_photo(scr.photo_url)
                 photo_source = BufferedInputFile(payload, filename="teacher.jpg")
+            # Карточка, фото и клавиатура отправляются одним сообщением.
             photo_msg = await app.bot.send_photo(
-                chat_id, photo_source, caption=_teacher_photo_caption(text), parse_mode="HTML")
-            # Telegram не поддерживает Rich Messages как подпись к фото:
-            # отправляем оригинальный портрет отдельно, а карточку — нативным Rich Message.
-            msg = await _send_screen_message(
-                app.bot, chat_id, scr, reply_markup=to_markup(scr.kb))
-            app.anchors[chat_id] = msg.message_id
-            app.photo_anchors[chat_id] = photo_msg.message_id
+                chat_id, photo_source, caption=text, parse_mode="HTML",
+                reply_markup=to_markup(scr.kb))
+            app.anchors[chat_id] = photo_msg.message_id
+            app.photo_anchors.pop(chat_id, None)
             for stale in {old, old_photo, source.message_id if source is not None else None} - {
-                    None, app.anchors[chat_id], app.photo_anchors[chat_id]}:
+                    None, photo_msg.message_id}:
                 try:
                     await app.bot.delete_message(chat_id, stale)
                 except TelegramAPIError:
