@@ -300,6 +300,12 @@ async def safe_delete(message: Message | None) -> None:
         pass
 
 
+def _teacher_photo_caption(text: str) -> str:
+    """Короткая подпись с именем преподавателя; полная карточка идёт отдельным экраном."""
+    first_line = re.split(r"\\r?\\n|\\\\n", text, maxsplit=1)[0].strip()
+    return first_line[:1024] or "🧑‍🏫 Преподаватель"
+
+
 async def _send_screen_message(bot: Bot, chat_id: int, scr: Screen,
                              reply_markup=None, reply_parameters=None) -> Message:
     """Отправляет экран в Rich Messages с безопасным HTML-fallback."""
@@ -379,7 +385,7 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
             filename = scr.photo_path.rsplit("/", 1)[-1]
             photo = BufferedInputFile(payload, filename=filename)
             photo_msg = await app.bot.send_photo(
-                chat_id, photo, caption="🧑‍🏫 Фото преподавателя")
+                chat_id, photo, caption=_teacher_photo_caption(text), parse_mode="HTML")
             # Telegram не поддерживает Rich Messages как подпись к фото:
             # отправляем оригинальный портрет отдельно, а карточку — нативным Rich Message.
             msg = await _send_screen_message(
