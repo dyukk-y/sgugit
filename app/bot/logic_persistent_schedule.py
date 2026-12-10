@@ -103,6 +103,7 @@ async def on_cb(ctx: Ctx, parts: list[str]) -> Out:
             return Out(toast="Некорректный номер", alert=True)
         await repo.db.execute(
             "UPDATE persistent_schedule_rules SET active = 0 WHERE id = ?", rid)
+        repo._invalidate_catalog()
         await repo.audit(ctx.uid, "persistent_schedule_rule_delete", str(rid))
         return await _list(ctx)
     return Out(toast="Неизвестное действие")
@@ -181,6 +182,7 @@ async def on_text(ctx: Ctx, state: str, data: dict, text: str) -> Out:
         except Exception:
             return Out(screen=Screen("Не удалось сохранить правило. Ничего не изменено; попробуйте ещё раз.",
                                      [nav("ad:ps")]), clear_state=True)
+        repo._invalidate_catalog()
         await repo.audit(ctx.uid, "persistent_schedule_rule_add", f"id={rid};group={data['group_id']}")
         return Out(screen=Screen(
             f"✅ Правило сохранено для группы <b>{fm.esc(data['group_name'])}</b>.\n"
