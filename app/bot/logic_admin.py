@@ -513,7 +513,7 @@ async def on_cb(ctx: Ctx, parts: list[str]) -> Out:
     arg = parts[1] if len(parts) > 1 else ""
     arg2 = parts[2] if len(parts) > 2 else ""
 
-    if act.startswith("ps"):
+    if act.startswith(("ps", "pt")):
         return await persistent_schedule.on_cb(ctx, parts)
 
     if act == "menu":
@@ -769,7 +769,7 @@ async def on_cb(ctx: Ctx, parts: list[str]) -> Out:
               [Btn("➕ Группы", "ad:grp"), Btn("🕘 Снимки", "ad:snap"), Btn("📅 Чётность", "ad:par")],
               [Btn("👥 Справочник преподавателей", "ad:dir")]]
         if ctx.is_super:
-            kb.append([Btn("♾ Постоянные пары", "ad:ps")])
+            kb.append([Btn("🔁 Переносы между неделями", "ad:pt")])
         kb.append(nav("ad:menu"))
         return Out(screen=Screen(text, kb))
     if act == "sessimp":
@@ -1380,7 +1380,7 @@ async def on_text(ctx: Ctx, state: str, data: dict, text: str, *, html_text: str
     if not ctx.is_admin:
         return _deny()
     repo = ctx.repo
-    if state.startswith("ad:ps_"):
+    if state.startswith(("ad:ps_", "ad:pt_")):
         return await persistent_schedule.on_text(ctx, state, data, text)
     if state == "ad:hw_user_search" and ctx.can("homework"):
         u = await _resolve_user(ctx, text)
