@@ -6,6 +6,7 @@ import logging
 
 from app import timeutil as tu
 from app.bot.core import ALL_PERMS, PERM_LABELS, Btn, Ctx, Kb, Out, Screen, home_btn, nav, pager
+from app.bot import logic_persistent_schedule as persistent_schedule
 from app.providers import importer
 from app.services import backup as bk
 from app.services import export as ex
@@ -512,6 +513,9 @@ async def on_cb(ctx: Ctx, parts: list[str]) -> Out:
     arg = parts[1] if len(parts) > 1 else ""
     arg2 = parts[2] if len(parts) > 2 else ""
 
+    if act.startswith("ps"):
+        return await persistent_schedule.on_cb(ctx, parts)
+
     if act == "menu":
         return Out(screen=await menu_screen(ctx), clear_state=True)
     if act == "tools":
@@ -763,7 +767,10 @@ async def on_cb(ctx: Ctx, parts: list[str]) -> Out:
         kb = [[Btn("🔄 Синхронизировать сейчас", "ad:sync")],
               [Btn("📥 Загрузить расписание", "ad:imp"), Btn("🎓 Загрузить сессию", "ad:sessimp")],
               [Btn("➕ Группы", "ad:grp"), Btn("🕘 Снимки", "ad:snap"), Btn("📅 Чётность", "ad:par")],
-              [Btn("👥 Справочник преподавателей", "ad:dir")], nav("ad:menu")]
+              [Btn("👥 Справочник преподавателей", "ad:dir")]]
+        if ctx.is_super:
+            kb.append([Btn("♾ Постоянные пары", "ad:ps")])
+        kb.append(nav("ad:menu"))
         return Out(screen=Screen(text, kb))
     if act == "sessimp":
         if not _need(ctx, "schedule"):
@@ -1373,6 +1380,8 @@ async def on_text(ctx: Ctx, state: str, data: dict, text: str, *, html_text: str
     if not ctx.is_admin:
         return _deny()
     repo = ctx.repo
+    if state.startswith("ad:ps_"):
+        return await persistent_schedule.on_text(ctx, state, data, text)
     if state == "ad:hw_user_search" and ctx.can("homework"):
         u = await _resolve_user(ctx, text)
         if not u or u.get("role") != "student":
