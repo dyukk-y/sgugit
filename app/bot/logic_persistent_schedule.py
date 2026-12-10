@@ -24,10 +24,6 @@ def _opposite(parity: str) -> str:
     return "чётная" if parity == "нечётная" else "нечётная"
 
 
-def _parity_code(value: str) -> str:
-    return "even" if value == "чётная" else "odd"
-
-
 def _parity_label(value: str) -> str:
     return "чётной" if value == "чётная" else "нечётной"
 
@@ -76,7 +72,7 @@ async def on_cb(ctx: Ctx, parts: list[str]) -> Out:
         return _deny()
     act = parts[0] if parts else "pt"
     repo = ctx.repo
-    if act == "pt":
+    if act in ("pt", "ps"):
         return await _list(ctx)
     if act == "ptnew":
         return Out(
@@ -197,6 +193,15 @@ async def on_cb(ctx: Ctx, parts: list[str]) -> Out:
         if not valid_source:
             return Out(screen=Screen("Исходная пара больше не найдена в расписании. Перенос не сохранён.", [nav("ad:pt")]),
                        clear_state=True)
+        duplicate = await repo.db.fetchone(
+            "SELECT id FROM persistent_schedule_transfers WHERE group_id = ? AND weekday = ? "
+            "AND subject = ? AND source_num = ? AND source_parity = ? AND active = 1 LIMIT 1",
+            int(data["group_id"]), int(data["weekday"]), data["subject"],
+            int(data["source_num"]), data["source_parity"])
+        if duplicate:
+            return Out(screen=Screen(
+                "Для этой пары уже существует активный перенос. Откройте список переносов и отключите старое правило, если хотите заменить его.",
+                [nav("ad:pt")]), clear_state=True)
         rid = await repo.db.insert(
             "INSERT INTO persistent_schedule_transfers "
             "(group_id, weekday, subject, source_num, target_num, source_parity, room_mode, room, note, active, created_by, created_at) "
