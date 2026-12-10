@@ -368,22 +368,19 @@ class Repo:
                 parity_anchor = date.fromisoformat(parity_anchor_raw) if parity_anchor_raw else None
             except ValueError:
                 parity_anchor = None
-            teacher_cache: dict[str, list[dict]] = {}
-
             def _subject_key(value: str) -> str:
                 return " ".join((value or "").casefold().replace("ё", "е").split())
+
+            # Загружаем преподавателей группы один раз, а не отдельным запросом на каждое правило.
+            candidates_raw = await self.db.fetchall(
+                "SELECT day, subject, teacher FROM lessons WHERE group_id = ? AND teacher <> '' "
+                "ORDER BY day DESC", gid)
 
             for rule in rules:
                 anchor_key = _subject_key(rule["anchor_subject"])
                 subject_key = _subject_key(rule["subject"])
-                teacher_rows = teacher_cache.get(subject_key)
-                if teacher_rows is None:
-                    candidates_raw = await self.db.fetchall(
-                        "SELECT day, subject, teacher FROM lessons WHERE group_id = ? AND teacher <> '' "
-                        "ORDER BY day DESC", gid)
-                    teacher_rows = [item for item in candidates_raw
-                                    if _subject_key(item.get("subject", "")) == subject_key]
-                    teacher_cache[subject_key] = teacher_rows
+                teacher_rows = [item for item in candidates_raw
+                                if _subject_key(item.get("subject", "")) == subject_key]
                 for day_value in sorted({str(row["day"]) for row in rows}):
                     try:
                         lesson_date = date.fromisoformat(day_value)
@@ -418,13 +415,16 @@ class Repo:
                             teacher_day = date.fromisoformat(str(teacher_row["day"]))
                         except ValueError:
                             continue
-                        if teacher_day.weekday() == lesson_date.weekday():
-                            candidates.append((abs((teacher_day - lesson_date).days), teacher_day, teacher_row["teacher"]))
-                    if not candidates:
-                        candidates = [(abs((date.fromisoformat(str(x["day"])) - lesson_date).days),
-                                       date.fromisoformat(str(x["day"])), x["teacher"])
-                                      for x in teacher_rows if x.get("day")]
-                    teacher = min(candidates, key=lambda x: (x[0], -x[1].toordinal()))[2] if candidates else ""
+                        candidates.append((teacher_day, str(teacher_row["teacher"]).strip()))
+                    same_weekday = [item for item in candidates if item[0].weekday() == lesson_date.weekday()]
+                    pool = same_weekday or candidates
+                    if pool:
+                        nearest_distance = min(abs((item[0] - lesson_date).days) for item in pool)
+                        nearest = [item for item in pool
+                                   if abs((item[0] - lesson_date).days) == nearest_distance]
+                        teacher = "; ".join(dict.fromkeys(item[1] for item in nearest if item[1]))
+                    else:
+                        teacher = ""
                     room = str(rule.get("room") or "").strip()
                     if room and rule.get("room_mode") == "tentative":
                         room += " (возможен; уточняйте информацию в вашей группе)"
@@ -436,10 +436,10 @@ class Repo:
                         "group_id": gid, "day": day_value, "num": target_num,
                         "start_t": slot["start_t"], "end_t": slot["end_t"],
                         "subject": rule["subject"], "teacher": teacher, "room": room,
-                        "kind": "", "subgroup": None, "manual": 0,
+                        "kind": "Дополнительное занятие", "subgroup": None, "manual": 0,
                         "persistent_rule": True,
                     })
-        rows.sort(key=lambda l: (l["day"], l["start_t"], l["num"], l["id"]))
+        rows.sort(key=lambda l: (l["day"], l["start_t"], l["num"], bool(l.get("persistent_rule")), l["id"]))
         return rows
 
     async def lessons_day(self, gid: int, day: str, subgroup: int | None = None) -> list[dict]:
