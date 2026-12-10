@@ -403,11 +403,13 @@ class Repo:
                            for row in day_rows):
                         continue
                     slot = next((row for row in day_rows if int(row["num"]) == target_num), None)
-                    if slot is None:
-                        slot = await self.db.fetchone(
+                    if not slot or not slot.get("start_t") or not slot.get("end_t"):
+                        fallback_slot = await self.db.fetchone(
                             "SELECT start_t, end_t FROM lessons WHERE group_id = ? AND num = ? "
-                            "ORDER BY day DESC LIMIT 1", gid, target_num)
-                    if not slot:
+                            "AND start_t <> '' AND end_t <> '' ORDER BY day DESC LIMIT 1", gid, target_num)
+                        if fallback_slot:
+                            slot = fallback_slot
+                    if not slot or not slot.get("start_t") or not slot.get("end_t"):
                         continue
                     candidates = []
                     for teacher_row in teacher_rows:
