@@ -150,11 +150,10 @@ async def on_cb(ctx: Ctx, parts: list[str]) -> Out:
         if not 1 <= num <= 12:
             return Out(toast="Некорректный номер пары", alert=True)
         data["source_num"] = num
-        target = num
         return Out(screen=Screen(
             f"Исходная пара: <b>{num}</b> · предмет «{fm.esc(data['subject'])}».\n"
             f"В какую пару перенести его на {'нечётной' if data['source_parity'] == 'even' else 'чётной'} неделе?\n"
-            "Время будет взято из временного слота выбранного номера пары.",
+            "Время будет взято из временного слота выбранного номера пары."),
             state="ad:pt_target_num", state_data=data)
     if act == "ptroom":
         data, error = await _state(ctx, "ad:pt_room_mode")
@@ -184,9 +183,6 @@ async def on_cb(ctx: Ctx, parts: list[str]) -> Out:
                        clear_state=True)
         source_label = "чётная" if data["source_parity"] == "even" else "нечётная"
         target_label = _parity_label(_opposite(source_label))
-        exists = await repo.db.fetchone(
-            "SELECT day FROM lessons WHERE group_id = ? AND subject = ? AND num = ? ORDER BY day",
-            int(data["group_id"]), data["subject"], int(data["source_num"]))
         valid_source = False
         for row in (await repo.db.fetchall(
             "SELECT day FROM lessons WHERE group_id = ? AND subject = ? AND num = ?",
@@ -280,7 +276,13 @@ async def on_text(ctx: Ctx, state: str, data: dict, text: str) -> Out:
         data["target_num"] = int(value)
         target_parity = _opposite("чётная" if data["source_parity"] == "even" else "нечётная")
         anchor_raw = repo.setting("parity_anchor")
-        anchor = date.fromisoformat(anchor_raw) if anchor_raw else None
+        try:
+            anchor = date.fromisoformat(anchor_raw) if anchor_raw else None
+        except ValueError:
+            anchor = None
+        if not anchor:
+            return Out(screen=Screen("Не настроена чётность недель. Сначала настройте её в расписании.", [nav("ad:sch")]),
+                       clear_state=True)
         rows = await repo.db.fetchall(
             "SELECT day, subject FROM lessons WHERE group_id = ? AND num = ?",
             int(data["group_id"]), int(data["target_num"]))
@@ -298,7 +300,7 @@ async def on_text(ctx: Ctx, state: str, data: dict, text: str) -> Out:
                 conflicts.append(row["subject"])
         if not has_slot:
             fallback = await repo.db.fetchone(
-                "SELECT start_t FROM lessons WHERE group_id = ? AND num = ? AND start_t <> '' ORDER BY day DESC LIMIT 1",
+                "SELECT start_t, end_t FROM lessons WHERE group_id = ? AND num = ? AND start_t <> '' AND end_t <> '' ORDER BY day DESC LIMIT 1",
                 int(data["group_id"]), int(data["target_num"]))
             if not fallback:
                 return Out(screen=Screen("Не нашёл временной слот для этой пары в расписании группы. Выберите другой номер."),
