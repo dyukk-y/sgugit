@@ -1319,7 +1319,7 @@ def build_router(app: App) -> Router:
                     log.exception("Unexpected error while updating pinned schedule in chat %s", msg.chat.id)
             text = (f"✅ Предложение одобрено администрацией: занятие «{fm.esc(change['subject'])}» "
                     f"{tu.fmt_date(tu.parse_iso(change['day']))}, пара №{change['lesson_num']} — {action_text}."
-                    f"{pin_result}\n"
+                    "\n"
                     f"<i>Источник: {fm.esc(change['author_label'])}.</i> "
                     "Решение зафиксировано. Само расписание на сайте СГУГиТ автоматически не изменяется.")
         else:
