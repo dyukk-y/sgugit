@@ -32,6 +32,48 @@ _SHORT_FORMS = {
 }
 
 
+def update_pinned_room_text(text: str, day: str, num: int, subject: str, room: str) -> tuple[str | None, str]:
+    """Update only one exact lesson room in a pinned day schedule."""
+    import html
+
+    try:
+        lesson_day = tu.parse_iso(day)
+    except (TypeError, ValueError):
+        return None, "invalid_date"
+    date_heading = f"<b>{tu.DAYS_FULL[lesson_day.weekday()]}, {tu.fmt_date(lesson_day, weekday=False)}</b>"
+    lines = text.splitlines()
+    headings = [i for i, line in enumerate(lines) if line.strip() == date_heading]
+    if len(headings) != 1:
+        return None, "date_not_found" if not headings else "date_ambiguous"
+
+    start, end = headings[0] + 1, len(lines)
+    for i in range(start, len(lines)):
+        if re.fullmatch(r"<b>[^<]+</b>", lines[i].strip()) and i > start:
+            end = i
+            break
+    subject_line = f"📘 {html.escape(subject, quote=False)}"
+    matches = []
+    for i in range(start, end):
+        if lines[i].strip() != subject_line or i == start or i + 1 >= end:
+            continue
+        if re.match(rf"^<b>0?{int(num)}</b>\s*·", lines[i - 1].strip()):
+            matches.append(i)
+    if len(matches) != 1:
+        return None, "lesson_not_found" if not matches else "lesson_ambiguous"
+
+    details_index = matches[0] + 1
+    details = lines[details_index]
+    room_markup = f"📍 <b>{html.escape(room, quote=False)}</b>"
+    if "📍" in details:
+        updated, count = re.subn(r"📍\s*<b>.*?</b>", room_markup, details, count=1)
+        if count != 1:
+            return None, "room_format_unsupported"
+        lines[details_index] = updated
+    else:
+        lines[details_index] = details + "  ·  " + room_markup
+    return "\n".join(lines), "updated"
+
+
 def _resolve_subject(text: str, catalog: list[tuple[str, str]]) -> str | None:
     exact = find_subject(text, catalog)
     if exact:

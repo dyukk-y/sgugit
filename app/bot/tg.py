@@ -27,7 +27,7 @@ from app.bot.core import Btn, Ctx, Kb, Out, Screen
 from app.config import Settings
 from app.db.repo import Repo
 from app.services import format as fm
-from app.services.group_schedule_changes import parse_group_change
+from app.services.group_schedule_changes import parse_group_change, update_pinned_room_text
 from app.bot.logic_hw import capture_group_assignment
 from app.services.rich_schedule import schedule_rich_html
 
@@ -1294,8 +1294,32 @@ def build_router(app: App) -> Router:
             return
         if approved:
             action_text = {"cancel": "отменено", "move": "перенесено", "add": "добавлено", "room": f"переведено в аудиторию {fm.esc(change.get('room') or '')}"}[change["action"]]
+            if change["action"] == "room":
+                try:
+                    chat_info = await app.bot.get_chat(msg.chat.id)
+                    pinned = getattr(chat_info, "pinned_message", None)
+                    pinned_text = getattr(pinned, "text", None) if pinned else None
+                    if pinned_text:
+                        updated_text, _ = update_pinned_room_text(
+                            pinned_text, change["day"], int(change["lesson_num"]),
+                            change["subject"], change.get("room") or "")
+                        if updated_text is not None:
+                            try:
+                                await app.bot.edit_message_text(
+                                    chat_id=msg.chat.id, message_id=pinned.message_id,
+                                    rich_message=InputRichMessage(html=schedule_rich_html(updated_text)),
+                                    reply_markup=getattr(pinned, "reply_markup", None))
+                            except TelegramAPIError:
+                                await app.bot.edit_message_text(
+                                    updated_text, chat_id=msg.chat.id, message_id=pinned.message_id,
+                                    parse_mode="HTML", reply_markup=getattr(pinned, "reply_markup", None))
+                except TelegramAPIError as exc:
+                    log.debug("Pinned schedule was not updated in chat %s: %s", msg.chat.id, exc)
+                except Exception:
+                    log.exception("Unexpected error while updating pinned schedule in chat %s", msg.chat.id)
             text = (f"✅ Предложение одобрено администрацией: занятие «{fm.esc(change['subject'])}» "
-                    f"{tu.fmt_date(tu.parse_iso(change['day']))}, пара №{change['lesson_num']} — {action_text}.\n"
+                    f"{tu.fmt_date(tu.parse_iso(change['day']))}, пара №{change['lesson_num']} — {action_text}."
+                    "\n"
                     f"<i>Источник: {fm.esc(change['author_label'])}.</i> "
                     "Решение зафиксировано. Само расписание на сайте СГУГиТ автоматически не изменяется.")
         else:
