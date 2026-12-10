@@ -1,4 +1,4 @@
-"""Поиск преподавателей физической культуры и их статуса по расписанию на сегодня."""
+"""Поиск преподавателей по предмету и их статуса по расписанию на сегодня."""
 from __future__ import annotations
 
 import re
@@ -6,21 +6,72 @@ import re
 from app import timeutil as tu
 from app.bot.core import Btn, Ctx, Screen, home_btn
 from app.services import format as fm
+from app.services.nlu import find_subject
 
 
 def is_query(text: str) -> bool:
     value = " ".join((text or "").casefold().replace("ё", "е").split())
     if not value:
         return False
-    mentions_pe = bool(re.search(r"физкульт|физическ\w*\s+(?:культур|воспитан)|физическ\w*\s+воспитан", value))
     asks_people = any(word in value for word in ("кто", "преподавател", "учител", "кафедр"))
-    return mentions_pe and asks_people
+    asks_today_presence = any(word in value for word in (
+        "сейчас", "щас", "сегодня", "в вузе", "в университете", "находится", "находятся",
+        "ведет", "ведёт", "проводит",
+    ))
+    return asks_people and asks_today_presence
+
+
+def _lesson_key(lesson: dict) -> tuple:
+    subject = " ".join((lesson.get("subject") or "").casefold().replace("ё", "е").split())
+    return (lesson.get("num"), lesson.get("start_t"), lesson.get("end_t"), subject)
+
+
+def _unique_values(values: list[str]) -> list[str]:
+    result = []
+    seen = set()
+    for value in values:
+        value = " ".join((value or "").split())
+        key = value.casefold().replace("ё", "е")
+        if value and key not in seen:
+            seen.add(key)
+            result.append(value)
+    return result
+
+
+def _dedupe_lessons(lessons: list[dict]) -> list[dict]:
+    """Схлопывает строки подгрупп в одну пару, сохраняя все группы и аудитории."""
+    merged: dict[tuple, dict] = {}
+    groups: dict[tuple, list[str]] = {}
+    rooms: dict[tuple, list[str]] = {}
+    for source in lessons:
+        lesson = dict(source)
+        key = _lesson_key(lesson)
+        if key not in merged:
+            merged[key] = lesson
+            groups[key] = []
+            rooms[key] = []
+        groups[key].append(lesson.get("gname") or "")
+        rooms[key].append(lesson.get("room") or "")
+    result = []
+    for key, lesson in merged.items():
+        group_names = _unique_values(groups[key])
+        room_names = _unique_values(rooms[key])
+        if group_names:
+            lesson["gname"] = ", ".join(group_names)
+        if room_names:
+            lesson["room"] = ", ".join(room_names)
+        result.append(lesson)
+    return sorted(result, key=lambda item: (
+        tu.hhmm_to_min(item.get("start_t", "")) if tu.hhmm_to_min(item.get("start_t", "")) is not None else 9999,
+        int(item.get("num") or 0),
+        (item.get("subject") or "").casefold(),
+    ))
 
 
 def _today_status(lessons: list[dict], now) -> tuple[str, dict | None, dict | None]:
     minute = now.hour * 60 + now.minute
     valid = []
-    for lesson in lessons:
+    for lesson in _dedupe_lessons(lessons):
         if lesson.get("cancelled"):
             continue
         start = tu.hhmm_to_min(lesson.get("start_t", ""))
@@ -28,7 +79,6 @@ def _today_status(lessons: list[dict], now) -> tuple[str, dict | None, dict | No
         if start is None or end is None:
             continue
         valid.append((start, end, lesson))
-    valid.sort(key=lambda item: (item[0], item[2].get("num", 0)))
     current = next((lesson for start, end, lesson in valid if start <= minute < end), None)
     upcoming = next((lesson for start, _, lesson in valid if start > minute), None)
     if current:
@@ -41,21 +91,13 @@ def _today_status(lessons: list[dict], now) -> tuple[str, dict | None, dict | No
 
 
 async def _staff_rows(ctx: Ctx) -> list[dict]:
-    rows = await ctx.repo.db.fetchall("SELECT * FROM staff ORDER BY name")
-    result = []
-    for row in rows:
-        unit = " ".join((row.get("unit") or "").casefold().replace("ё", "е").split())
-        if "физ" not in unit:
-            continue
-        if not any(token in unit for token in ("культур", "воспитан", "спорт")):
-            continue
-        result.append(row)
-    return result
+    return await ctx.repo.db.fetchall("SELECT * FROM staff ORDER BY name")
 
 
 async def _teacher_data(ctx: Ctx, row: dict) -> tuple[str, dict | None, dict | None, list[dict]]:
     day = tu.iso(ctx.today)
     lessons = await ctx.repo.teacher_lessons(row["surname"], row.get("initials") or "", day, day)
+    lessons = _dedupe_lessons(lessons)
     status, current, upcoming = _today_status(lessons, ctx.now)
     return status, current, upcoming, lessons
 
@@ -68,24 +110,39 @@ def _lesson_summary(lesson: dict) -> str:
             f"{group}{room}")
 
 
-async def list_screen(ctx: Ctx) -> Screen:
+async def list_screen(ctx: Ctx, query_text: str = "") -> Screen:
+    catalog = await ctx.repo.subject_catalog()
+    subject = find_subject(query_text, catalog) if query_text else None
     staff = await _staff_rows(ctx)
-    if not staff:
-        return Screen("Не нашёл преподавателей кафедры физической культуры в актуальном справочнике вуза.",
-                      [[home_btn()]])
-    lines = ["<b>🏃 Преподаватели физической культуры · сегодня</b>",
-             "<i>Статус рассчитан по расписанию; это не подтверждение фактического присутствия в корпусе.</i>", ""]
-    kb = []
+    matches = []
     for row in staff:
-        status, current, upcoming, _ = await _teacher_data(ctx, row)
+        status, current, upcoming, lessons = await _teacher_data(ctx, row)
+        active = [lesson for lesson in lessons if not lesson.get("cancelled")]
+        if subject:
+            subject_key = " ".join(subject.casefold().replace("ё", "е").split())
+            relevant = [lesson for lesson in active if " ".join(
+                (lesson.get("subject") or "").casefold().replace("ё", "е").split()) == subject_key]
+            if not relevant:
+                continue
+        else:
+            relevant = active
+            if not relevant:
+                continue
+        matches.append((row, status, current, upcoming, relevant))
+    if not matches:
+        suffix = f" по предмету «{fm.esc(subject)}»" if subject else ""
+        return Screen(f"На сегодня не нашёл преподавателей с занятиями{suffix} в актуальном расписании.",
+                      [[home_btn()]])
+    heading = f"Преподаватели · {fm.esc(subject)} · сегодня" if subject else "Преподаватели с занятиями · сегодня"
+    lines = [f"<b>👨‍🏫 {heading}</b>",
+             "<i>Статус рассчитывается по расписанию, а не по геолокации преподавателя.</i>", ""]
+    kb = []
+    for row, status, current, upcoming, relevant in matches:
         name = fm.esc(row.get("name") or "ФИО не указано")
         lines.append(f"🧑‍🏫 <b>{name}</b> — {fm.esc(status)}")
-        if current:
-            lines.append(f"   Сейчас: {_lesson_summary(current)}")
-            if upcoming:
-                lines.append(f"   Следующая сегодня: {_lesson_summary(upcoming)}")
-        elif upcoming:
-            lines.append(f"   {_lesson_summary(upcoming)}")
+        for lesson in relevant:
+            marker = "▶️ " if current and _lesson_key(current) == _lesson_key(lesson) else ""
+            lines.append(f"   {marker}{_lesson_summary(lesson)}")
         lines.append("")
         kb.append([Btn((row.get("name") or "Преподаватель")[:55], f"pe:s:{int(row['id'])}")])
     kb.append([home_btn()])
@@ -98,16 +155,15 @@ async def teacher_screen(ctx: Ctx, staff_id: int) -> Screen:
         return Screen("Преподаватель не найден в справочнике.", [[Btn("◀ К списку", "pe:list")]])
     status, current, upcoming, lessons = await _teacher_data(ctx, row)
     lines = [f"🧑‍🏫 <b>{fm.esc(row.get('name') or 'ФИО не указано')}</b>",
-             f"📍 <b>{fm.esc(status)}</b>"]
-    if current:
-        lines.extend(["", "▶️ <b>Сейчас идёт пара</b>", _lesson_summary(current)])
-    if upcoming:
-        lines.extend(["", "⏭ <b>Следующая пара сегодня</b>", _lesson_summary(upcoming)])
-    if not current and not upcoming and lessons:
-        lines.extend(["", "По расписанию занятий на сегодня больше нет."])
-    if not lessons:
-        lines.extend(["", "В расписании на сегодня занятий не найдено."])
-    lines.extend(["", "<i>Данные показывают расписание, а не геолокацию преподавателя.</i>"])
+             f"📍 <b>{fm.esc(status)}</b>", "", "<b>Расписание на сегодня</b>"]
+    active = [lesson for lesson in lessons if not lesson.get("cancelled")]
+    if active:
+        for lesson in active:
+            marker = "▶️ " if current and _lesson_key(current) == _lesson_key(lesson) else ""
+            lines.append(f"{marker}{_lesson_summary(lesson)}")
+    else:
+        lines.append("Занятий на сегодня нет.")
+    lines.extend(["", "<i>Данные показывают расписание, а не фактическую геолокацию.</i>"])
     return Screen("\n".join(lines), [[Btn("◀ К списку", "pe:list")], [home_btn()]])
 
 
