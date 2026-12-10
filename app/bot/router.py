@@ -77,6 +77,8 @@ async def handle_callback(ctx: Ctx, data: str) -> Out:
     head, rest = parts[0], parts[1:]
     if head == "m":
         return Out(screen=await logic_user.main_menu(ctx), clear_state=True)
+    if head == "pe":
+        return Out(screen=await logic_physical_education.callback(ctx, data), clear_state=True)
     if head == "p":
         return await logic_teacher.on_cb(ctx, rest)
     if head == "ad":
@@ -148,6 +150,8 @@ async def handle_text(ctx: Ctx, text: str, text_html: str | None = None) -> Out:
             return await logic_teachers.on_text(ctx, state, data, text)
         if prefix == "ad":
             return await logic_admin.on_text(ctx, state, data, text, html_text=text_html)
+    if logic_physical_education.is_query(text):
+        return Out(screen=await logic_physical_education.list_screen(ctx), clear_state=True)
     if ctx.role == "teacher":
         return Out(screen=await logic_teacher.menu(ctx), clear_state=True)
     if not ctx.registered:
@@ -339,6 +343,8 @@ KEYWORD_INTENTS = {"day", "first", "last", "next", "count", "room", "teacher", "
 
 async def group_text(ctx: Ctx, gid: int, text: str, mode: str, addressed: bool) -> Screen | None:
     """Ответ на сообщение в группе. mode: off | mention | keywords. addressed - упомянули бота или ответили ему."""
+    if logic_physical_education.is_query(text):
+        return await logic_physical_education.list_screen(ctx)
     if mode == "off":
         return None
     if mode in ("mention", "active") and not addressed:
