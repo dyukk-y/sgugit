@@ -35,4 +35,4 @@ def screen() -> Screen:
     for name, address, phone, email in DEAN_OFFICES:
         lines.extend(("", f"<b>{name}</b>", f"📍 {address}", f"☎️ {phone}", f"✉️ {email}"))
     lines.extend(("", "Данные приведены по официальному справочнику университета."))
-    return Screen("\\n".join(lines), [[Btn("🌐 Официальные контакты", url=CONTACTS_URL)]])
+    return Screen("\n".join(lines), [[Btn("🌐 Официальные контакты", url=CONTACTS_URL)]])
