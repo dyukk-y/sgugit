@@ -49,6 +49,7 @@ def test_physical_education_query_phrases():
     assert is_query("кто сейчас в вузе из преподавателей геодезии")
     assert is_query("кто из преподавателей математики сегодня в университете")
     assert not is_query("кто из преподавателей математики сегодня ведёт пары")
+    assert not is_query("кто ведёт физику")
 
 
 
