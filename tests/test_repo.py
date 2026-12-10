@@ -268,11 +268,14 @@ class T(unittest.TestCase):
                 L("МД-22.1", "2026-12-22", 2, "Английский язык", "Петров П. П."),
                 L("МД-22.1", "2026-12-22", 4, "Английский язык", "Смирнова Е. Е."),
             ], manual=False)
+            await r.subject_catalog()  # заполняем кэш до добавления правила
             await db.insert(
                 "INSERT INTO persistent_schedule_rules "
                 "(group_id, weekday, anchor_subject, subject, lesson_num, week_parity, room_mode, room, note, active, created_by, created_at) "
                 "VALUES (?, 1, ?, ?, 3, 'all', 'tentative', '306', '', 1, 1, 1)",
                 group["id"], "Маркшейдерско-геодезические приборы", "Английский язык")
+            r._invalidate_catalog()
+            self.assertTrue(any(subject == "Английский язык" for _, subject in await r.subject_catalog()))
             rows = await r.lessons_day(group["id"], "2026-12-15")
             extra = next(x for x in rows if x.get("persistent_rule"))
             self.assertEqual((extra["subject"], extra["num"], extra["start_t"], extra["end_t"]),
