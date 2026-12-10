@@ -17,7 +17,7 @@ from app.db.schema import SERIAL_TABLES, TABLES
 from app.models import LessonRec
 from app.services.fio import FioContext, fio_key, surname_keys
 from app.services.names import name_parts, same_person, surname_close  # noqa: F401
-from app.timeutil import hhmm_to_min, iso, now_ts, today as local_today
+from app.timeutil import hhmm_to_min, iso, now_ts, today as local_today, week_parity
 
 DEFAULT_SETTINGS = {
     "rating_enabled": "1",       # показывать раздел «Преподаватели»
@@ -357,7 +357,94 @@ class Repo:
                                  "end_t": change["end_t"], "subject": change["subject"], "teacher": "",
                                  "room": "", "kind": "", "subgroup": None, "manual": 0,
                                  "change_author": change["author_label"], "student_added": True})
-        rows.sort(key=lambda l: (l["day"], l["start_t"], l["num"], l["id"]))
+        # Постоянные дополнительные занятия. Правило привязано к группе, дню
+        # недели и точному названию предмета-якоря; дата и номер якорной пары
+        # намеренно не фиксируются.
+        rules = await self.db.fetchall(
+            "SELECT * FROM persistent_schedule_rules WHERE group_id = ? AND active = 1 ORDER BY id", gid)
+        if rules:
+            parity_anchor_raw = self.setting("parity_anchor")
+            try:
+                parity_anchor = date.fromisoformat(parity_anchor_raw) if parity_anchor_raw else None
+            except ValueError:
+                parity_anchor = None
+            def _subject_key(value: str) -> str:
+                return " ".join((value or "").casefold().replace("ё", "е").split())
+
+            # Загружаем преподавателей группы один раз, а не отдельным запросом на каждое правило.
+            candidates_raw = await self.db.fetchall(
+                "SELECT day, subject, teacher FROM lessons WHERE group_id = ? AND teacher <> '' "
+                "ORDER BY day DESC", gid)
+
+            for rule in rules:
+                anchor_key = _subject_key(rule["anchor_subject"])
+                subject_key = _subject_key(rule["subject"])
+                teacher_rows = [item for item in candidates_raw
+                                if _subject_key(item.get("subject", "")) == subject_key]
+                for day_value in sorted({str(row["day"]) for row in rows}):
+                    try:
+                        lesson_date = date.fromisoformat(day_value)
+                    except ValueError:
+                        continue
+                    if lesson_date.weekday() != int(rule["weekday"]):
+                        continue
+                    parity = str(rule.get("week_parity") or "all")
+                    if parity in ("even", "odd"):
+                        actual = week_parity(lesson_date, parity_anchor)
+                        expected = "чётная" if parity == "even" else "нечётная"
+                        if actual != expected:
+                            continue
+                    day_rows = [row for row in rows if row["day"] == day_value]
+                    if not any(not row.get("cancelled") and _subject_key(row.get("subject", "")) == anchor_key
+                               for row in day_rows):
+                        continue
+                    target_num = int(rule["lesson_num"])
+                    if any(int(row["num"]) == target_num and _subject_key(row.get("subject", "")) == subject_key
+                           for row in day_rows):
+                        continue
+                    slot = next((row for row in day_rows if int(row["num"]) == target_num), None)
+                    if not slot or not slot.get("start_t") or not slot.get("end_t"):
+                        fallback_slot = await self.db.fetchone(
+                            "SELECT start_t, end_t FROM lessons WHERE group_id = ? AND num = ? "
+                            "AND start_t <> '' AND end_t <> '' ORDER BY day DESC LIMIT 1", gid, target_num)
+                        if fallback_slot:
+                            slot = fallback_slot
+                    if not slot or not slot.get("start_t") or not slot.get("end_t"):
+                        continue
+                    candidates = []
+                    for teacher_row in teacher_rows:
+                        try:
+                            teacher_day = date.fromisoformat(str(teacher_row["day"]))
+                        except ValueError:
+                            continue
+                        candidates.append((teacher_day, str(teacher_row["teacher"]).strip()))
+                    same_weekday = [item for item in candidates if item[0].weekday() == lesson_date.weekday()]
+                    pool = same_weekday or candidates
+                    if pool:
+                        nearest_distance = min(abs((item[0] - lesson_date).days) for item in pool)
+                        nearest_dates = {item[0] for item in pool
+                                         if abs((item[0] - lesson_date).days) == nearest_distance}
+                        not_after = [candidate for candidate in nearest_dates if candidate <= lesson_date]
+                        chosen_day = max(not_after) if not_after else min(nearest_dates)
+                        teacher = "; ".join(dict.fromkeys(
+                            name for day, name in pool if day == chosen_day and name))
+                    else:
+                        teacher = ""
+                    room = str(rule.get("room") or "").strip()
+                    if room and rule.get("room_mode") == "tentative":
+                        room += " (возможен; уточняйте информацию в вашей группе)"
+                    note = str(rule.get("note") or "").strip()
+                    if note:
+                        room = f"{room} · {note}" if room else note
+                    rows.append({
+                        "id": -(int(rule["id"]) * 100000 + lesson_date.toordinal()),
+                        "group_id": gid, "day": day_value, "num": target_num,
+                        "start_t": slot["start_t"], "end_t": slot["end_t"],
+                        "subject": rule["subject"], "teacher": teacher, "room": room,
+                        "kind": "Дополнительное занятие", "subgroup": None, "manual": 0,
+                        "persistent_rule": True,
+                    })
+        rows.sort(key=lambda l: (l["day"], l["start_t"], l["num"], bool(l.get("persistent_rule")), l["id"]))
         return rows
 
     async def lessons_day(self, gid: int, day: str, subgroup: int | None = None) -> list[dict]:
@@ -440,6 +527,11 @@ class Repo:
         if self._catalog and time.time() - self._catalog[0] < 120:
             return self._catalog[1]
         subj = await self.db.fetchall("SELECT DISTINCT subject FROM lessons")
+        rule_subjects = await self.db.fetchall(
+            "SELECT DISTINCT subject FROM persistent_schedule_rules WHERE active = 1")
+        known_subjects = {row["subject"] for row in subj}
+        subj.extend({"subject": row["subject"]} for row in rule_subjects
+                    if row["subject"] not in known_subjects)
         al = await self.db.fetchall("SELECT alias, subject FROM aliases")
         cat: dict[str, str] = {s["subject"].lower(): s["subject"] for s in subj}
         acr: dict[str, str | None] = {}

@@ -29,6 +29,7 @@ class MigrationV14Tests(unittest.TestCase):
                 await db.execute("ALTER TABLE staff DROP COLUMN photo_url")
                 await db.execute("ALTER TABLE staff DROP COLUMN position")
                 await db.execute("ALTER TABLE chats DROP COLUMN notifications_on")
+                await db.execute("DROP TABLE IF EXISTS persistent_schedule_rules")
                 await db.execute("UPDATE meta SET v = ? WHERE k = ?", "11", "schema_version")
 
                 version = await migrate(db)
@@ -39,7 +40,7 @@ class MigrationV14Tests(unittest.TestCase):
                 index = await db.scalar(
                     "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?",
                     "ix_gsc_group_day_status")
-                self.assertEqual(version, 24)
+                self.assertEqual(version, 25)
                 staff_columns = await db.fetchall("PRAGMA table_info(staff)")
                 self.assertIn("position", {row["name"] for row in staff_columns})
                 self.assertIn("photo_url", {row["name"] for row in staff_columns})
@@ -57,6 +58,13 @@ class MigrationV14Tests(unittest.TestCase):
                     "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?",
                     "teacher_accounts")
                 self.assertEqual(teacher_accounts, 1)
+                persistent_rules = await db.scalar(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?",
+                    "persistent_schedule_rules")
+                self.assertEqual(persistent_rules, 1)
+                persistent_columns = await db.fetchall("PRAGMA table_info(persistent_schedule_rules)")
+                self.assertIn("anchor_subject", {row["name"] for row in persistent_columns})
+                self.assertIn("lesson_num", {row["name"] for row in persistent_columns})
                 change_columns = await db.fetchall("PRAGMA table_info(group_schedule_changes)")
                 self.assertIn("room", {row["name"] for row in change_columns})
                 columns = await db.fetchall("PRAGMA table_info(chats)")
