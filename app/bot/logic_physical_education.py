@@ -14,11 +14,14 @@ def is_query(text: str) -> bool:
     if not value:
         return False
     asks_people = any(word in value for word in ("кто", "преподавател", "учител", "кафедр"))
-    asks_today_presence = any(word in value for word in (
-        "сейчас", "щас", "сегодня", "в вузе", "в университете", "находится", "находятся",
-        "ведет", "ведёт", "проводит",
+    # Это отдельный запрос именно о присутствии в университете.
+    # Обычные вопросы «кто ведёт физику» и «кто сегодня проводит пары»
+    # должны оставаться в стандартном поиске преподавателей/расписания.
+    asks_location = any(phrase in value for phrase in (
+        "в вузе", "в университете", "находится", "находятся", "находишься в вузе",
     ))
-    return asks_people and asks_today_presence
+    asks_current = any(word in value for word in ("сейчас", "щас"))
+    return asks_people and (asks_location or (asks_current and "где" in value))
 
 
 def _lesson_key(lesson: dict) -> tuple:
