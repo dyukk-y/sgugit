@@ -128,6 +128,8 @@ async def handle_text(ctx: Ctx, text: str, text_html: str | None = None) -> Out:
     block = _maintenance(ctx)
     if block:
         return block
+    if logic_physical_education.is_query(text):
+        return Out(screen=await logic_physical_education.list_screen(ctx), clear_state=True)
     state, data = await ctx.repo.get_state(ctx.uid)
     if not ctx.registered and not ctx.is_admin:
         registration_state = bool(state and (state.startswith("reg:") or state in ("p:surname", "p:confirm")))
