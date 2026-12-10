@@ -155,6 +155,9 @@ async def on_text(ctx: Ctx, state: str, data: dict, text: str) -> Out:
              [Btn("Без кабинета", "ad:psroom:none")]]),
             state="ad:ps_room_mode", state_data=data)
     if state == "ad:ps_room":
+        if not value:
+            return Out(screen=Screen("Укажите кабинет или вернитесь назад и выберите «Без кабинета»."),
+                        state=state, state_data=data)
         if len(value) > 60:
             return Out(screen=Screen("Слишком длинное обозначение кабинета."),
                         state=state, state_data=data)
