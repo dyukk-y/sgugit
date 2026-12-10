@@ -22,7 +22,7 @@ from aiogram.types import (BufferedInputFile, CallbackQuery, ChatMemberUpdated, 
                            InlineKeyboardMarkup, Message, ReplyParameters, InlineQuery, InlineQueryResultArticle, InlineQueryResultPhoto, InputTextMessageContent, InputRichMessage,
                            InputMediaPhoto, InputRichMessageMedia)
 
-from app.bot import logic_chat, router as logic_router, runtime
+from app.bot import logic_chat, logic_physical_education, router as logic_router, runtime
 from app.bot.core import Btn, Ctx, Kb, Out, Screen
 from app.config import Settings
 from app.db.repo import Repo
@@ -1349,6 +1349,24 @@ def build_router(app: App) -> Router:
             except TelegramAPIError:
                 pass
 
+    @r.callback_query(F.data.startswith("pe:"))
+    async def physical_education_callback(cb: CallbackQuery) -> None:
+        msg = cb.message
+        if cb.data is None or not isinstance(msg, Message):
+            await _safe_answer(cb)
+            return
+        user = await app.repo.get_user(cb.from_user.id)
+        if user is None:
+            user = {"id": cb.from_user.id, "role": "student", "group_id": None}
+        ctx = Ctx(app.repo, app.cfg, user)
+        try:
+            scr = await logic_physical_education.callback(ctx, cb.data)
+            await render(app, msg.chat.id, Out(screen=scr), source=msg)
+        except Exception:
+            await _safe_answer(cb, "Не удалось обновить список, попробуйте ещё раз", True)
+            raise
+        await _safe_answer(cb)
+
     @r.callback_query()
     async def on_callback(cb: CallbackQuery) -> None:
         msg = cb.message
@@ -1649,7 +1667,7 @@ def build_router(app: App) -> Router:
             except TelegramAPIError:
                 await app.repo.decide_group_schedule_change(change_id, message.from_user.id, False)
             return
-        if chat["smart_mode"] == "off":
+        if chat["smart_mode"] == "off" and not logic_physical_education.is_query(text):
             return
         request_text = text
         scr = await logic_router.group_text(ctx, chat["group_id"], text, chat["smart_mode"], addressed)
