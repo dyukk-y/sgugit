@@ -266,6 +266,7 @@ class T(unittest.TestCase):
                 L("МД-22.1", "2026-12-15", 1, "Маркшейдерско-геодезические приборы", "Иванов И. И."),
                 L("МД-22.1", "2026-12-15", 3, "Геодезия", "Сидоров С. С.", start="12:50", end="14:20"),
                 L("МД-22.1", "2026-12-22", 2, "Английский язык", "Петров П. П."),
+                L("МД-22.1", "2026-12-22", 4, "Английский язык", "Смирнова Е. Е."),
             ], manual=False)
             await db.insert(
                 "INSERT INTO persistent_schedule_rules "
@@ -276,7 +277,7 @@ class T(unittest.TestCase):
             extra = next(x for x in rows if x.get("persistent_rule"))
             self.assertEqual((extra["subject"], extra["num"], extra["start_t"], extra["end_t"]),
                              ("Английский язык", 3, "12:50", "14:20"))
-            self.assertEqual(extra["teacher"], "Петров П. П.")
+            self.assertEqual(set(extra["teacher"].split("; ")), {"Петров П. П.", "Смирнова Е. Е."})
             self.assertEqual(extra["kind"], "Дополнительное занятие")
             self.assertIn("306", extra["room"])
             self.assertIn("возможен", extra["room"])
