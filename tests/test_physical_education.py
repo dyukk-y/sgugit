@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from app.bot.logic_physical_education import _today_status
+from app.bot.logic_physical_education import _dedupe_lessons, _today_status, is_query
 
 
 def test_today_status_current_and_next_lesson():
@@ -46,4 +46,32 @@ def test_physical_education_query_phrases():
 
     assert is_query("кто сейчас в вузе из преподавателей физкультуры")
     assert is_query("кто из преподавателей физической культуры сегодня в вузе")
-    assert not is_query("кто сейчас в вузе из преподавателей геодезии")
+    assert is_query("кто сейчас в вузе из преподавателей геодезии")\n    assert is_query("кто из преподавателей математики сегодня ведёт пары")
+
+
+
+def test_duplicate_subgroup_rows_are_rendered_as_one_lesson():
+    lessons = [
+        {"num": 1, "start_t": "08:30", "end_t": "10:00", "subject": "Математика",
+         "gname": "МД-11", "room": "101", "subgroup": 1},
+        {"num": 1, "start_t": "08:30", "end_t": "10:00", "subject": "Математика",
+         "gname": "МД-11", "room": "101", "subgroup": 2},
+        {"num": 2, "start_t": "10:15", "end_t": "11:45", "subject": "Математика",
+         "gname": "МД-11", "room": "101", "subgroup": None},
+    ]
+    unique = _dedupe_lessons(lessons)
+    assert [lesson["num"] for lesson in unique] == [1, 2]
+    assert len(unique) == 2
+
+
+def test_duplicate_lesson_rows_keep_distinct_groups():
+    lessons = [
+        {"num": 1, "start_t": "08:30", "end_t": "10:00", "subject": "Математика",
+         "gname": "МД-11", "room": "101", "subgroup": 1},
+        {"num": 1, "start_t": "08:30", "end_t": "10:00", "subject": "Математика",
+         "gname": "МД-12", "room": "102", "subgroup": 2},
+    ]
+    unique = _dedupe_lessons(lessons)
+    assert len(unique) == 1
+    assert unique[0]["gname"] == "МД-11, МД-12"
+    assert unique[0]["room"] == "101, 102"
