@@ -5,7 +5,7 @@ import re
 from datetime import date, timedelta
 
 from app import timeutil as tu
-from app.bot import logic_admin, logic_hw, logic_physical_education, logic_schedule as ls, logic_teacher, logic_teachers, logic_user
+from app.bot import logic_admin, logic_dean_offices, logic_hw, logic_physical_education, logic_schedule as ls, logic_teacher, logic_teachers, logic_user
 from app.bot.core import Btn, Ctx, Out, Screen, home_btn
 from app.db.repo import canonical_group_name
 from app.services import format as fm
@@ -134,6 +134,8 @@ async def handle_text(ctx: Ctx, text: str, text_html: str | None = None) -> Out:
     if not ctx.registered and not ctx.is_admin:
         registration_state = bool(state and (state.startswith("reg:") or state in ("p:surname", "p:confirm")))
         if not registration_state:
+            if logic_dean_offices.is_query(text):
+                return Out(screen=logic_dean_offices.screen())
             await ctx.repo.clear_state(ctx.uid)
             return await logic_user.start(ctx)
     if state:
@@ -154,6 +156,8 @@ async def handle_text(ctx: Ctx, text: str, text_html: str | None = None) -> Out:
             return await logic_admin.on_text(ctx, state, data, text, html_text=text_html)
     if logic_physical_education.is_query(text):
         return Out(screen=await logic_physical_education.list_screen(ctx), clear_state=True)
+    if logic_dean_offices.is_query(text):
+        return Out(screen=logic_dean_offices.screen())
     if ctx.role == "teacher":
         return Out(screen=await logic_teacher.menu(ctx), clear_state=True)
     if not ctx.registered:
@@ -351,6 +355,8 @@ async def group_text(ctx: Ctx, gid: int, text: str, mode: str, addressed: bool) 
         return None
     if mode in ("mention", "active") and not addressed:
         return None  # в активном режиме вопросы без обращения обрабатывает QuestionService (с ожиданием)
+    if logic_dean_offices.is_query(text):
+        return logic_dean_offices.screen()
     catalog = await ctx.repo.subject_catalog()
     intent = detect_intent(text, ctx.today, catalog, await ctx.repo.known_surnames())
     if intent is None:
