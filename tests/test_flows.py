@@ -82,6 +82,18 @@ class Sim:
 def run(c): return asyncio.run(c)
 
 class T(unittest.TestCase):
+    def test_dean_office_query_works_before_registration(self):
+        async def go():
+            s = await Sim().setup()
+            out = await s.do(909, text="где деканат ФИТ")
+            self.assertIn("Деканаты СГУГиТ", texts(out))
+            self.assertIn("Факультет геодезии, картографии и горного дела", texts(out))
+            self.assertIn("Факультет информационных технологий", texts(out))
+            self.assertIn("каб. 305", texts(out))
+            self.assertIn("343-29-16", texts(out))
+            await s.db.close()
+        run(go())
+
     def test_private_registration_gate_blocks_old_routes(self):
         async def go():
             s = await Sim().setup()
