@@ -1643,7 +1643,7 @@ def build_router(app: App) -> Router:
             except TelegramAPIError:
                 await app.repo.decide_group_schedule_change(change_id, message.from_user.id, False)
             return
-        if chat["smart_mode"] == "off":
+        if chat["smart_mode"] == "off" and not logic_physical_education.is_query(text):
             return
         request_text = text
         scr = await logic_router.group_text(ctx, chat["group_id"], text, chat["smart_mode"], addressed)
