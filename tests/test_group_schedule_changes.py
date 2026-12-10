@@ -28,9 +28,9 @@ class GroupScheduleChangeTests(unittest.TestCase):
                 self.assertIsNone(clarification)
 
     def test_pinned_day_schedule_room_is_updated_for_exact_date_and_lesson(self):
-        text = ("<b>Четверг, 10 декабря</b>\\n\\n"
-                "<b>04</b> · 15:20–16:50\\n"
-                "📘 Маркшейдерско-геодезические приборы\\n"
+        text = ("<b>Четверг, 10 декабря</b>\n\n"
+                "<b>04</b> · 15:20–16:50\n"
+                "📘 Маркшейдерско-геодезические приборы\n"
                 "🧪 практика · 👨‍🏫 Иванов · 📍 <b>204</b>")
         updated, status = update_pinned_room_text(
             text, "2026-12-10", 4, "Маркшейдерско-геодезические приборы", "306")
@@ -39,9 +39,9 @@ class GroupScheduleChangeTests(unittest.TestCase):
         self.assertNotIn("📍 <b>204</b>", updated)
 
     def test_pinned_schedule_is_not_changed_for_another_date(self):
-        text = ("<b>Среда, 9 декабря</b>\\n\\n"
-                "<b>04</b> · 15:20–16:50\\n"
-                "📘 Маркшейдерско-геодезические приборы\\n"
+        text = ("<b>Среда, 9 декабря</b>\n\n"
+                "<b>04</b> · 15:20–16:50\n"
+                "📘 Маркшейдерско-геодезические приборы\n"
                 "🧪 практика · 📍 <b>204</b>")
         updated, status = update_pinned_room_text(
             text, "2026-12-10", 4, "Маркшейдерско-геодезические приборы", "306")
@@ -50,9 +50,9 @@ class GroupScheduleChangeTests(unittest.TestCase):
         self.assertIn("📍 <b>204</b>", text)
 
     def test_pinned_schedule_does_not_guess_when_lesson_is_ambiguous(self):
-        text = ("<b>Четверг, 10 декабря</b>\\n\\n"
-                "<b>04</b> · 15:20–16:50\\n📘 Математика\\n🧪 практика · 📍 <b>204</b>\\n"
-                "<b>04</b> · 17:00–18:30\\n📘 Математика\\n🧪 практика · 📍 <b>205</b>")
+        text = ("<b>Четверг, 10 декабря</b>\n\n"
+                "<b>04</b> · 15:20–16:50\n📘 Математика\n🧪 практика · 📍 <b>204</b>\n"
+                "<b>04</b> · 17:00–18:30\n📘 Математика\n🧪 практика · 📍 <b>205</b>")
         updated, status = update_pinned_room_text(text, "2026-12-10", 4, "Математика", "306")
         self.assertIsNone(updated)
         self.assertEqual(status, "lesson_ambiguous")
