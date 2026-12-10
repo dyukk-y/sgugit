@@ -129,7 +129,7 @@ async def handle_text(ctx: Ctx, text: str, text_html: str | None = None) -> Out:
     if block:
         return block
     if logic_physical_education.is_query(text):
-        return Out(screen=await logic_physical_education.list_screen(ctx), clear_state=True)
+        return Out(screen=await logic_physical_education.list_screen(ctx, text), clear_state=True)
     state, data = await ctx.repo.get_state(ctx.uid)
     if not ctx.registered and not ctx.is_admin:
         registration_state = bool(state and (state.startswith("reg:") or state in ("p:surname", "p:confirm")))
@@ -346,7 +346,7 @@ KEYWORD_INTENTS = {"day", "first", "last", "next", "count", "room", "teacher", "
 async def group_text(ctx: Ctx, gid: int, text: str, mode: str, addressed: bool) -> Screen | None:
     """Ответ на сообщение в группе. mode: off | mention | keywords. addressed - упомянули бота или ответили ему."""
     if logic_physical_education.is_query(text):
-        return await logic_physical_education.list_screen(ctx)
+        return await logic_physical_education.list_screen(ctx, text)
     if mode == "off":
         return None
     if mode in ("mention", "active") and not addressed:
