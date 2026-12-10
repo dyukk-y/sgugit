@@ -420,9 +420,12 @@ class Repo:
                     pool = same_weekday or candidates
                     if pool:
                         nearest_distance = min(abs((item[0] - lesson_date).days) for item in pool)
-                        nearest = [item for item in pool
-                                   if abs((item[0] - lesson_date).days) == nearest_distance]
-                        teacher = "; ".join(dict.fromkeys(item[1] for item in nearest if item[1]))
+                        nearest_dates = {item[0] for item in pool
+                                         if abs((item[0] - lesson_date).days) == nearest_distance}
+                        not_after = [candidate for candidate in nearest_dates if candidate <= lesson_date]
+                        chosen_day = max(not_after) if not_after else min(nearest_dates)
+                        teacher = "; ".join(dict.fromkeys(
+                            name for day, name in pool if day == chosen_day and name))
                     else:
                         teacher = ""
                     room = str(rule.get("room") or "").strip()
