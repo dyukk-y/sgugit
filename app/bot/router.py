@@ -5,7 +5,7 @@ import re
 from datetime import date, timedelta
 
 from app import timeutil as tu
-from app.bot import logic_admin, logic_hw, logic_schedule as ls, logic_teacher, logic_teachers, logic_user
+from app.bot import logic_admin, logic_hw, logic_physical_education, logic_schedule as ls, logic_teacher, logic_teachers, logic_user
 from app.bot.core import Btn, Ctx, Out, Screen, home_btn
 from app.db.repo import canonical_group_name
 from app.services import format as fm
@@ -68,7 +68,7 @@ async def handle_callback(ctx: Ctx, data: str) -> Out:
         # Не отправляем его кнопки в студенческую регистрацию: иначе, например,
         # «Расписание на сегодня» ошибочно показывает стартовый экран поиска преподавателя.
         teacher_navigation = ctx.role == "teacher" and parts[0] == "p"
-        allowed = (data.startswith("r:") or data == "p:register" or data.startswith("p:choose:")
+        allowed = (data.startswith("r:") or data.startswith("pe:") or data == "p:register" or data.startswith("p:choose:")
                    or teacher_navigation)
         if not allowed:
             return await logic_user.start(ctx)
