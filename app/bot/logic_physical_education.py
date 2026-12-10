@@ -81,7 +81,9 @@ async def list_screen(ctx: Ctx) -> Screen:
         name = fm.esc(row.get("name") or "ФИО не указано")
         lines.append(f"🧑‍🏫 <b>{name}</b> — {fm.esc(status)}")
         if current:
-            lines.append(f"   {_lesson_summary(current)}")
+            lines.append(f"   Сейчас: {_lesson_summary(current)}")
+            if upcoming:
+                lines.append(f"   Следующая сегодня: {_lesson_summary(upcoming)}")
         elif upcoming:
             lines.append(f"   {_lesson_summary(upcoming)}")
         lines.append("")
