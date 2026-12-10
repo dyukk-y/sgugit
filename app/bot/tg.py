@@ -1294,14 +1294,13 @@ def build_router(app: App) -> Router:
             return
         if approved:
             action_text = {"cancel": "отменено", "move": "перенесено", "add": "добавлено", "room": f"переведено в аудиторию {fm.esc(change.get('room') or '')}"}[change["action"]]
-            pin_result = ""
             if change["action"] == "room":
                 try:
                     chat_info = await app.bot.get_chat(msg.chat.id)
                     pinned = getattr(chat_info, "pinned_message", None)
                     pinned_text = getattr(pinned, "text", None) if pinned else None
                     if pinned_text:
-                        updated_text, pin_status = update_pinned_room_text(
+                        updated_text, _ = update_pinned_room_text(
                             pinned_text, change["day"], int(change["lesson_num"]),
                             change["subject"], change.get("room") or "")
                         if updated_text is not None:
@@ -1314,24 +1313,10 @@ def build_router(app: App) -> Router:
                                 await app.bot.edit_message_text(
                                     updated_text, chat_id=msg.chat.id, message_id=pinned.message_id,
                                     parse_mode="HTML", reply_markup=getattr(pinned, "reply_markup", None))
-                            pin_result = "\n📌 Закреплённое расписание группы обновлено."
-                        else:
-                            reasons = {
-                                "date_not_found": "в закрепе нет расписания на эту дату",
-                                "date_ambiguous": "дата в закрепе встречается неоднозначно",
-                                "lesson_not_found": "точное занятие в закрепе не найдено",
-                                "lesson_ambiguous": "подходящих занятий несколько",
-                                "room_format_unsupported": "не удалось безопасно распознать строку аудитории",
-                            }
-                            pin_result = "\n⚠️ Закреп не изменён: " + reasons.get(pin_status, "формат закрепа не распознан") + "."
-                    else:
-                        pin_result = "\n⚠️ Закреп не изменён: в чате нет текстового закреплённого расписания."
                 except TelegramAPIError as exc:
-                    log.warning("Не удалось обновить закреплённое расписание чата %s: %s", msg.chat.id, exc)
-                    pin_result = "\n⚠️ Решение сохранено, но закреплённое расписание не удалось обновить (ошибка Telegram)."
+                    log.debug("Pinned schedule was not updated in chat %s: %s", msg.chat.id, exc)
                 except Exception:
-                    log.exception("Ошибка обновления закреплённого расписания чата %s", msg.chat.id)
-                    pin_result = "\n⚠️ Решение сохранено, но закреплённое расписание не удалось обновить."
+                    log.exception("Unexpected error while updating pinned schedule in chat %s", msg.chat.id)
             text = (f"✅ Предложение одобрено администрацией: занятие «{fm.esc(change['subject'])}» "
                     f"{tu.fmt_date(tu.parse_iso(change['day']))}, пара №{change['lesson_num']} — {action_text}."
                     f"{pin_result}\n"
