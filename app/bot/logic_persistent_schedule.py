@@ -301,9 +301,8 @@ async def on_text(ctx: Ctx, state: str, data: dict, text: str) -> Out:
                 "SELECT start_t FROM lessons WHERE group_id = ? AND num = ? AND start_t <> '' ORDER BY day DESC LIMIT 1",
                 int(data["group_id"]), int(data["target_num"]))
             if not fallback:
-                return Out(screen=Screen(
-                    "Не нашёл временной слот для этой пары в расписании группы. Выберите другой номер.",
-                    state="ad:pt_target_num", state_data=data)
+                return Out(screen=Screen("Не нашёл временной слот для этой пары в расписании группы. Выберите другой номер."),
+                           state="ad:pt_target_num", state_data=data)
         data["target_conflicts"] = list(dict.fromkeys(conflicts))[:4]
         return Out(screen=Screen(
             "Как указать аудиторию после переноса?",
