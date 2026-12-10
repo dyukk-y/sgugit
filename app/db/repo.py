@@ -527,6 +527,11 @@ class Repo:
         if self._catalog and time.time() - self._catalog[0] < 120:
             return self._catalog[1]
         subj = await self.db.fetchall("SELECT DISTINCT subject FROM lessons")
+        rule_subjects = await self.db.fetchall(
+            "SELECT DISTINCT subject FROM persistent_schedule_rules WHERE active = 1")
+        known_subjects = {row["subject"] for row in subj}
+        subj.extend({"subject": row["subject"]} for row in rule_subjects
+                    if row["subject"] not in known_subjects)
         al = await self.db.fetchall("SELECT alias, subject FROM aliases")
         cat: dict[str, str] = {s["subject"].lower(): s["subject"] for s in subj}
         acr: dict[str, str | None] = {}
