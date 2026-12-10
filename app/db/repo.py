@@ -378,10 +378,11 @@ class Repo:
                 subject_key = _subject_key(rule["subject"])
                 teacher_rows = teacher_cache.get(subject_key)
                 if teacher_rows is None:
-                    teacher_rows = await self.db.fetchall(
-                        "SELECT day, teacher FROM lessons WHERE group_id = ? AND teacher <> '' "
-                        "AND LOWER(REPLACE(subject, 'ё', 'е')) = ? ORDER BY day DESC",
-                        gid, subject_key)
+                    candidates_raw = await self.db.fetchall(
+                        "SELECT day, subject, teacher FROM lessons WHERE group_id = ? AND teacher <> '' "
+                        "ORDER BY day DESC", gid)
+                    teacher_rows = [item for item in candidates_raw
+                                    if _subject_key(item.get("subject", "")) == subject_key]
                     teacher_cache[subject_key] = teacher_rows
                 for day_value in sorted({str(row["day"]) for row in rows}):
                     try:
