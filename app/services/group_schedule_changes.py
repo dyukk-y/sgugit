@@ -40,7 +40,7 @@ def update_pinned_room_text(text: str, day: str, num: int, subject: str, room: s
         lesson_day = tu.parse_iso(day)
     except (TypeError, ValueError):
         return None, "invalid_date"
-    date_heading = f"<b>{tu.DAYS_FULL[lesson_day.weekday()]}, {tu.fmt_date(lesson_day)}</b>"
+    date_heading = f"<b>{tu.DAYS_FULL[lesson_day.weekday()]}, {tu.fmt_date(lesson_day, weekday=False)}</b>"
     lines = text.splitlines()
     headings = [i for i, line in enumerate(lines) if line.strip() == date_heading]
     if len(headings) != 1:
