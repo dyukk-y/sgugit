@@ -6,7 +6,7 @@ from datetime import date
 from app.bot.core import Btn, Ctx, Out, Screen, nav
 from app.db.repo import canonical_group_name
 from app import timeutil as tu
-from app import format as fm
+from app.services import format as fm
 
 
 DAYS = ("Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье")
