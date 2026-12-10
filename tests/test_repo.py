@@ -257,5 +257,32 @@ class T(unittest.TestCase):
             await db.close()
         run(go())
 
+
+    def test_persistent_conditional_lesson_is_added_with_schedule_teacher(self):
+        async def go():
+            db, r = await mk()
+            group = await r.get_or_create_group("МД-22.1")
+            await r.apply_lessons([
+                L("МД-22.1", "2026-12-15", 1, "Маркшейдерско-геодезические приборы", "Иванов И. И."),
+                L("МД-22.1", "2026-12-15", 3, "Геодезия", "Сидоров С. С.", start="12:50", end="14:20"),
+                L("МД-22.1", "2026-12-22", 2, "Английский язык", "Петров П. П."),
+            ], manual=False)
+            await db.insert(
+                "INSERT INTO persistent_schedule_rules "
+                "(group_id, weekday, anchor_subject, subject, lesson_num, week_parity, room_mode, room, note, active, created_by, created_at) "
+                "VALUES (?, 1, ?, ?, 3, 'all', 'tentative', '306', '', 1, 1, 1)",
+                group["id"], "Маркшейдерско-геодезические приборы", "Английский язык")
+            rows = await r.lessons_day(group["id"], "2026-12-15")
+            extra = next(x for x in rows if x.get("persistent_rule"))
+            self.assertEqual((extra["subject"], extra["num"], extra["start_t"], extra["end_t"]),
+                             ("Английский язык", 3, "12:50", "14:20"))
+            self.assertEqual(extra["teacher"], "Петров П. П.")
+            self.assertIn("306", extra["room"])
+            self.assertIn("возможен", extra["room"])
+            no_anchor = await r.lessons_day(group["id"], "2026-12-22")
+            self.assertFalse(any(x.get("persistent_rule") for x in no_anchor))
+            await db.close()
+        run(go())
+
 if __name__ == "__main__":
     unittest.main()
