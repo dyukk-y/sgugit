@@ -90,6 +90,7 @@ async def main_menu(ctx: Ctx, show_intro: bool = False) -> Screen:
     sponsor = Btn(ctx.repo.setting("sponsor_button_title") or "💎 Спонсор",
                   url=ctx.repo.setting("sponsor_button_url") or "https://t.me/theyasha_bot?start=ref_6702947726")
     rows: Kb = [
+        *([[Btn("Личный кабинет", web_app_url=ctx.cfg.mini_app_url)]] if ctx.cfg.mini_app_url else []),
         [Btn("📅 Расписание", "s:d:today")],
         [Btn("📝 Задания", "h:l:0"), Btn("🔔 Уведомления", "me:ntf")],
         [Btn("👥 Другая группа", "me:other")],
