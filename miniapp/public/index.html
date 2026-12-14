@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="format-detection" content="telephone=no">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>@SgugitScheduleBot — кабинет в Telegram</title>
+  <!-- Единственный внешний скрипт — официальный SDK Telegram Mini Apps -->
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="fonts/fonts.css">
+  <link rel="stylesheet" href="styles.css?v=15">
+  <link rel="stylesheet" href="skin.css?v=15">
+</head>
+<body>
+  <div class="shell">
+    <svg class="blueprint" id="blueprint" aria-hidden="true"></svg>
+    <header class="topbar">
+      <button class="brand" id="brand" type="button" aria-label="@SgugitScheduleBot — о сервисе">
+        <span class="avatar" aria-hidden="true"><img src="bot-avatar.jpg" alt="" width="40" height="40" decoding="async"></span>
+        <span class="topbar-text">
+          <span class="topbar-title" id="app-title">@SgugitScheduleBot</span>
+          <span class="spectrum" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        </span>
+      </button>
+      <span class="floor" id="floor" hidden role="status"><i aria-hidden="true"></i><b>1</b><small>этаж</small></span>
+      <button class="group-chip" id="group-chip" type="button" hidden></button>
+    </header>
+
+    <main id="view" class="view" tabindex="-1" aria-live="polite"></main>
+
+    <footer class="disclaimer" id="disclaimer"></footer>
+  </div>
+
+  <nav class="knobs" id="knobs" aria-label="Разделы" hidden></nav>
+
+  <noscript><p class="noscript">Для работы кабинета нужен JavaScript.</p></noscript>
+
+  <script src="data.js?v=15"></script>
+  <script src="main.js?v=15"></script>
+</body>
+</html>

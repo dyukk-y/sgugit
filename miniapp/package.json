@@ -1,0 +1,16 @@
+{
+  "name": "telegram-mini-app",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Неофициальный кабинет студента СГУГиТ — Telegram Mini App",
+  "main": "app.js",
+  "scripts": {
+    "start": "node app.js",
+    "dev": "node --env-file-if-exists=.env app.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
