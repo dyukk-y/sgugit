@@ -314,5 +314,32 @@ class T(unittest.TestCase):
             await db.close()
         run(go())
 
+    def test_persistent_transfer_is_visible_on_an_empty_target_day(self):
+        async def go():
+            db, r = await mk()
+            group = await r.get_or_create_group("МД-22.1")
+            await r.apply_lessons([
+                L("МД-22.1", "2026-12-08", 2, "Английский язык", "Петров П. П.", room="301"),
+                L("МД-22.1", "2026-12-08", 3, "Геодезия", "Сидоров С. С.", start="12:50", end="14:20"),
+            ], manual=False)
+            await r.set_setting("parity_anchor", "2026-12-07")
+            await db.insert(
+                "INSERT INTO persistent_schedule_transfers "
+                "(group_id, weekday, subject, source_num, target_num, source_parity, room_mode, room, note, active, created_by, created_at) "
+                "VALUES (?, 1, ?, 2, 3, 'odd', 'keep', '', '', 1, 1, 1)",
+                group["id"], "Английский язык")
+
+            target = await r.lessons_day(group["id"], "2026-12-15")
+            moved = next(x for x in target if x.get("persistent_transfer"))
+            self.assertEqual((moved["day"], moved["num"]), ("2026-12-15", 3))
+            self.assertEqual((moved["start_t"], moved["end_t"]), ("12:50", "14:20"))
+            self.assertEqual(moved["teacher"], "Петров П. П.")
+            self.assertEqual(moved["room"], "301")
+            self.assertIn("2026-12-15", await r.days_with_lessons(
+                group["id"], "2026-12-15", "2026-12-15"))
+            await db.close()
+        run(go())
+
+
 if __name__ == "__main__":
     unittest.main()
