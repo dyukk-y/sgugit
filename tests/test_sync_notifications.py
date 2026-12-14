@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import unittest
 
@@ -51,6 +52,31 @@ class SyncNotificationQueueTests(unittest.IsolatedAsyncioTestCase):
             [item.event_id for item in restored._pending_notifications],
             ["legacy-event", "new-event"],
         )
+
+    async def test_manual_import_waits_for_sync_queue_lock(self):
+        class ImportRepo(FakeRepo):
+            async def apply_lessons(self, recs, manual=False, guard=True):
+                return event("manual-import")
+
+        repo = ImportRepo()
+        service = SyncService(repo, empty_fetcher)
+        await service._lock.acquire()
+        task = asyncio.create_task(service.apply_import([]))
+        await asyncio.sleep(0)
+        self.assertFalse(task.done())
+        service._lock.release()
+
+        result = await task
+        self.assertEqual(result.event_id, "manual-import")
+        self.assertEqual(
+            [item.event_id for item in service._pending_notifications],
+            ["manual-import"],
+        )
+        self.assertEqual(
+            [item["event_id"] for item in json.loads(repo.pending)],
+            ["manual-import"],
+        )
+
 
     async def test_failed_delivery_keeps_only_failed_and_later_events(self):
         repo = FakeRepo()
