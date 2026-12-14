@@ -375,6 +375,34 @@ class T(unittest.TestCase):
         run(go())
 
 
+    def test_persistent_transfer_can_use_a_cancelled_target_slot(self):
+        async def go():
+            db, r = await mk()
+            group = await r.get_or_create_group("МД-22.1")
+            await r.apply_lessons([
+                L("МД-22.1", "2026-12-08", 2, "Английский язык", "Петров П. П.", room="301"),
+                L("МД-22.1", "2026-12-15", 3, "Геодезия", "Сидоров С. С.", start="12:50", end="14:20"),
+            ], manual=False)
+            change_id = await r.create_group_schedule_change(
+                gid=group["id"], chat_id=-100, day="2026-12-15", num=3,
+                action="cancel", subject="Геодезия", author_id=10,
+                author_label="Администратор", message_id=55)
+            self.assertTrue(await r.decide_group_schedule_change(change_id, 20, True))
+            await r.set_setting("parity_anchor", "2026-12-07")
+            await db.insert(
+                "INSERT INTO persistent_schedule_transfers "
+                "(group_id, weekday, subject, source_num, target_num, source_parity, room_mode, room, note, active, created_by, created_at) "
+                "VALUES (?, 1, ?, 2, 3, 'odd', 'keep', '', '', 1, 1, 1)",
+                group["id"], "Английский язык")
+            target = await r.lessons_day(group["id"], "2026-12-15")
+            active_target = [x for x in target if int(x["num"]) == 3 and not x.get("cancelled")]
+            self.assertEqual(len(active_target), 1)
+            self.assertTrue(active_target[0].get("persistent_transfer"))
+            self.assertEqual(active_target[0]["subject"], "Английский язык")
+            await db.close()
+        run(go())
+
+
     def test_persistent_transfer_skips_an_occupied_target_slot(self):
         async def go():
             db, r = await mk()
