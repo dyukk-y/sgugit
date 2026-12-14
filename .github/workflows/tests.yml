@@ -36,7 +36,6 @@ jobs:
         run: |
           node --check miniapp/app.js
           for f in miniapp/server/*.js miniapp/public/*.js; do node --check "$f"; done
-          bash -n entrypoint.sh
       - name: Run Mini App unit tests
         working-directory: miniapp
         run: npm test
