@@ -42,3 +42,20 @@ jobs:
         run: npm test
       - name: Build production Docker image
         run: docker build --pull -t sgugit-bot:test .
+      - name: Smoke-test Mini App HTTP server in the built image
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --name sgugit-miniapp-smoke -p 3000:3000 \
+            -e PORT=3000 -e DEMO_MODE=1 -e ALLOW_OUTSIDE_TELEGRAM=1 \
+            --entrypoint node sgugit-bot:test /app/miniapp/app.js
+          trap 'docker logs sgugit-miniapp-smoke || true; docker rm -f sgugit-miniapp-smoke >/dev/null 2>&1 || true' EXIT
+          for attempt in $(seq 1 20); do
+            if curl --fail --silent http://127.0.0.1:3000/health | grep -qx ok; then
+              curl --fail --silent http://127.0.0.1:3000/ | grep -q '<!doctype html'
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Mini App health endpoint did not become ready" >&2
+          exit 1
