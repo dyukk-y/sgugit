@@ -258,11 +258,13 @@ async def capture_group_assignment(ctx: Ctx, gid: int, text: str, author_id: int
     normalized = _normalize_assignment_text(phrase.text)
     now = tu.now_ts()
 
-    # Лимит, дедупликация и вставка находятся в одной транзакции.
-    # SQLite сериализует транзакции в Database; PostgreSQL блокирует строку группы.
+    # Лимит автора общий для всех групп, поэтому блокируем строку автора,
+    # а не группы: два параллельных сообщения в разные группы не должны
+    # одновременно пройти проверку одного дневного лимита.
+    # SQLite сериализует транзакции Database; PostgreSQL использует row lock.
     async with ctx.repo.db.tx() as tx:
         if ctx.repo.db.kind == "pg":
-            await tx.fetchone("SELECT id FROM groups WHERE id = ? FOR UPDATE", (gid,))
+            await tx.fetchone("SELECT id FROM users WHERE id = ? FOR UPDATE", (author_id,))
         count = await tx.fetchone(
             "SELECT COUNT(*) AS n FROM homework WHERE author_id = ? AND created_at >= ?",
             (author_id, now - 86400))
