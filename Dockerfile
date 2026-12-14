@@ -1,3 +1,5 @@
+FROM node:24-bookworm-slim AS node_runtime
+
 FROM python:3.11-slim
 
 ENV PYTHONUNBUFFERED=1 \
@@ -6,13 +8,21 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
+# Node.js нужен для Mini App; Python остаётся основным runtime Telegram-бота.
+COPY --from=node_runtime /usr/local/bin/node /usr/local/bin/node
 
 COPY requirements.txt ./requirements.txt
-RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-rus poppler-utils && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      tesseract-ocr tesseract-ocr-rus poppler-utils libstdc++6 libatomic1 \
+    && rm -rf /var/lib/apt/lists/*
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
+COPY miniapp/app.js ./miniapp/app.js
+COPY miniapp/server ./miniapp/server
+COPY miniapp/public ./miniapp/public
 COPY data/group_url_candidates.json ./data/group_url_candidates.json
-RUN mkdir -p /app/data/backups
+COPY entrypoint.sh ./entrypoint.sh
+RUN chmod 755 /app/entrypoint.sh && mkdir -p /app/data/backups
 
-CMD ["python", "-m", "app.main"]
+CMD ["/app/entrypoint.sh"]
