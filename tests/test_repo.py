@@ -340,5 +340,27 @@ class T(unittest.TestCase):
         run(go())
 
 
+    def test_persistent_transfer_skips_an_occupied_target_slot(self):
+        async def go():
+            db, r = await mk()
+            group = await r.get_or_create_group("МД-22.1")
+            await r.apply_lessons([
+                L("МД-22.1", "2026-12-08", 2, "Английский язык", "Петров П. П.", room="301"),
+                L("МД-22.1", "2026-12-15", 3, "Геодезия", "Сидоров С. С.", start="12:50", end="14:20"),
+            ], manual=False)
+            await r.set_setting("parity_anchor", "2026-12-07")
+            await db.insert(
+                "INSERT INTO persistent_schedule_transfers "
+                "(group_id, weekday, subject, source_num, target_num, source_parity, room_mode, room, note, active, created_by, created_at) "
+                "VALUES (?, 1, ?, 2, 3, 'odd', 'keep', '', '', 1, 1, 1)",
+                group["id"], "Английский язык")
+            target = await r.lessons_day(group["id"], "2026-12-15")
+            self.assertEqual(len([x for x in target if int(x["num"]) == 3]), 1)
+            self.assertEqual(target[0]["subject"], "Геодезия")
+            self.assertFalse(any(x.get("persistent_transfer") for x in target))
+            await db.close()
+        run(go())
+
+
 if __name__ == "__main__":
     unittest.main()
