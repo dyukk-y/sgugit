@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import shutil
 import time
 import sys
 from pathlib import Path
@@ -35,6 +36,35 @@ log = logging.getLogger("app")
 
 # Keep every update type handled by build_router enabled in both polling and webhook modes.
 ALLOWED_UPDATES = ["message", "callback_query", "my_chat_member", "inline_query"]
+MINIAPP_ENTRY = Path(__file__).resolve().parent.parent / "miniapp" / "app.js"
+
+
+async def run_miniapp() -> None:
+    """Запускает Mini App рядом с ботом и перезапускает Node.js при падении."""
+    node = shutil.which("node")
+    if not node:
+        log.error("Mini App не запущен: в контейнере нет node")
+        return
+    if not MINIAPP_ENTRY.exists():
+        log.error("Mini App не запущен: нет файла %s", MINIAPP_ENTRY)
+        return
+
+    while True:
+        proc = await asyncio.create_subprocess_exec(node, str(MINIAPP_ENTRY))
+        log.info("Mini App запущен, pid %s", proc.pid)
+        try:
+            code = await proc.wait()
+        except asyncio.CancelledError:
+            if proc.returncode is None:
+                proc.terminate()
+                try:
+                    await asyncio.wait_for(proc.wait(), 10)
+                except asyncio.TimeoutError:
+                    proc.kill()
+                    await proc.wait()
+            raise
+        log.error("Mini App завершился с кодом %s, перезапуск через 5 с", code)
+        await asyncio.sleep(5)
 
 
 async def set_commands(bot: Bot) -> None:
@@ -126,6 +156,7 @@ async def main() -> None:
                     "/admin → Бэкап → «Восстановить из файла» и пришлите последний бэкап.")
     sender.start()
     tasks = background.start_all(app, sync, directory, notifier)
+    miniapp_task = asyncio.create_task(run_miniapp())
     try:
         if cfg.webhook_url:
             await bot.set_webhook(cfg.webhook_url + cfg.webhook_path,
@@ -146,6 +177,8 @@ async def main() -> None:
         else:
             await dp.start_polling(bot, allowed_updates=ALLOWED_UPDATES)
     finally:
+        miniapp_task.cancel()
+        await asyncio.gather(miniapp_task, return_exceptions=True)
         for t in tasks:
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
