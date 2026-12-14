@@ -403,14 +403,24 @@ class Repo:
                         )
                     ]
 
-                # На целевой неделе переносимая пара появляется в выбранном слоте.
-                for day_value in sorted({str(row["day"]) for row in rows}):
-                    try:
-                        lesson_date = date.fromisoformat(day_value)
-                    except ValueError:
-                        continue
-                    if lesson_date.weekday() != weekday or week_parity(lesson_date, parity_anchor) != target_parity:
-                        continue
+                # Перенос должен появляться и в полностью пустой день: нельзя
+                # выводить список целевых дат только из уже существующих занятий.
+                try:
+                    range_start = date.fromisoformat(d1)
+                    range_end = date.fromisoformat(d2)
+                except ValueError:
+                    target_day_values = sorted({str(row["day"]) for row in rows})
+                else:
+                    target_day_values = []
+                    current_day = range_start
+                    while current_day <= range_end:
+                        if (current_day.weekday() == weekday
+                                and week_parity(current_day, parity_anchor) == target_parity):
+                            target_day_values.append(current_day.isoformat())
+                        current_day += timedelta(days=1)
+
+                for day_value in target_day_values:
+                    lesson_date = date.fromisoformat(day_value)
                     day_rows = [row for row in rows if row["day"] == day_value]
                     if any(int(row["num"]) == target_num and
                            _subject_key(row.get("subject", "")) == subject_key for row in day_rows):
@@ -497,7 +507,33 @@ class Repo:
         changed = await self.db.fetchall(
             "SELECT DISTINCT day FROM group_schedule_changes WHERE group_id = ? AND day >= ? AND day <= ? AND status = 'applied' AND action IN ('add', 'move')",
             gid, d1, d2)
-        return {r["day"] for r in rows} | {r["day"] for r in changed}
+        result = {r["day"] for r in rows} | {r["day"] for r in changed}
+        transfers = await self.db.fetchall(
+            "SELECT weekday, source_parity FROM persistent_schedule_transfers "
+            "WHERE group_id = ? AND active = 1", gid)
+        if not transfers:
+            return result
+        parity_anchor_raw = self.setting("parity_anchor")
+        try:
+            parity_anchor = date.fromisoformat(parity_anchor_raw) if parity_anchor_raw else None
+            range_start = date.fromisoformat(d1)
+            range_end = date.fromisoformat(d2)
+        except ValueError:
+            return result
+        if not parity_anchor:
+            return result
+
+        for rule in transfers:
+            source_parity = "чётная" if rule["source_parity"] == "even" else "нечётная"
+            target_parity = "нечётная" if source_parity == "чётная" else "чётная"
+            weekday = int(rule["weekday"])
+            current_day = range_start
+            while current_day <= range_end:
+                if (current_day.weekday() == weekday
+                        and week_parity(current_day, parity_anchor) == target_parity):
+                    result.add(current_day.isoformat())
+                current_day += timedelta(days=1)
+        return result
 
     async def create_group_schedule_change(self, *, gid: int, chat_id: int, day: str, num: int,
                                            action: str, subject: str, start: str = "", end: str = "", room: str = "",
