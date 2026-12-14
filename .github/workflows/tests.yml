@@ -52,7 +52,7 @@ jobs:
           trap 'docker logs sgugit-miniapp-smoke || true; docker rm -f sgugit-miniapp-smoke >/dev/null 2>&1 || true' EXIT
           for attempt in $(seq 1 20); do
             if curl --fail --silent http://127.0.0.1:3000/health | grep -qx ok; then
-              curl --fail --silent http://127.0.0.1:3000/ | grep -q '<!doctype html'
+              curl --fail --silent http://127.0.0.1:3000/ | grep -qi '<!doctype html'
               exit 0
             fi
             sleep 1
