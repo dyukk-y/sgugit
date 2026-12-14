@@ -43,6 +43,7 @@ class Settings:
     webhook_path: str = "/telegram/webhook"
     webhook_secret: str = ""
     webhook_port: int = 8080
+    mini_app_url: str = ""
 
 
 def load_settings() -> Settings:
@@ -68,4 +69,6 @@ def load_settings() -> Settings:
         webhook_path="/" + os.environ.get("WEBHOOK_PATH", "telegram/webhook").strip("/"),
         webhook_secret=os.environ.get("WEBHOOK_SECRET", "").strip(),
         webhook_port=max(1, min(65535, _int("WEBHOOK_PORT", 8080))),
+        mini_app_url=(os.environ.get("MINI_APP_URL", "").strip().rstrip("/")
+                      if os.environ.get("MINI_APP_URL", "").strip().lower().startswith("https://") else ""),
     )
