@@ -1,7 +1,7 @@
 import asyncio, unittest, json
 from datetime import date, timedelta
 from app.db.core import Database
-from app.db.schema import migrate
+from app.db.schema import MIGRATIONS, migrate
 from app.db.repo import Repo, canonical_group_name, norm_group, teacher_key
 from app.models import LessonRec
 from app.timeutil import today, iso
@@ -254,6 +254,41 @@ class T(unittest.TestCase):
             found, found_total = await r.admin_teacher_list(0, 10, "Иванов")
             self.assertEqual(found_total, 1)
             self.assertEqual(found[0]["id"], tid)
+            await db.close()
+        run(go())
+
+
+    def test_v26_migration_preserves_legacy_rules_and_disables_them(self):
+        async def go():
+            db = Database("sqlite:///:memory:")
+            await db.connect()
+            pk = "INTEGER PRIMARY KEY AUTOINCREMENT"
+            for version, statements in MIGRATIONS:
+                if version > 25:
+                    break
+                async with db.tx() as tx:
+                    for statement in statements:
+                        await tx.execute(statement.replace("{PK}", pk))
+                    await tx.execute(
+                        "INSERT INTO meta (k, v) VALUES (?, ?) "
+                        "ON CONFLICT (k) DO UPDATE SET v = excluded.v",
+                        ("schema_version", str(version)),
+                    )
+            group_id = await db.insert(
+                "INSERT INTO groups (name, norm, created_at) VALUES (?, ?, ?)",
+                "МД-22.1", "МД221", 1)
+            legacy_id = await db.insert(
+                "INSERT INTO persistent_schedule_rules "
+                "(group_id, weekday, anchor_subject, subject, lesson_num, week_parity, "
+                "room_mode, room, note, active, created_by, created_at) "
+                "VALUES (?, 1, ?, ?, 3, 'all', 'none', '', '', 1, 10, 1)",
+                group_id, "Математика", "Физика")
+            self.assertEqual(await migrate(db), 26)
+            legacy = await db.fetchone(
+                "SELECT id, active FROM persistent_schedule_rules WHERE id = ?", legacy_id)
+            self.assertEqual(legacy, {"id": legacy_id, "active": 0})
+            self.assertEqual(await db.scalar(
+                "SELECT COUNT(*) FROM persistent_schedule_transfers"), 0)
             await db.close()
         run(go())
 
