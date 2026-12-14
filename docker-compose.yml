@@ -1,4 +1,4 @@
-# Для локального запуска с PostgreSQL: docker compose up --build
+# Локальный запуск: docker compose up --build
 services:
   db:
     image: postgres:16-alpine
@@ -13,6 +13,9 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgresql://bot:bot@db:5432/bot
+      PORT: 3000
+    ports:
+      - "3000:3000"
     depends_on: [db]
     restart: unless-stopped
 volumes:
