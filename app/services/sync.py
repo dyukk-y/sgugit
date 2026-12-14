@@ -29,6 +29,9 @@ class SyncService:
                  on_alert: Callable[[str], Awaitable[None]] | None = None):
         self.repo, self.fetcher, self.on_changes, self.on_alert = repo, fetcher, on_changes, on_alert
         self._lock = asyncio.Lock()
+        # Отдельная блокировка очереди: ручной импорт не должен выглядеть
+        # для run_once как уже выполняющаяся плановая синхронизация.
+        self._notification_lock = asyncio.Lock()
         self._last_report: SyncReport | None = None
         self._last_finished_monotonic = 0.0
         self._pending_notifications: list[ApplyResult] = self._load_pending_notifications()
@@ -116,10 +119,11 @@ class SyncService:
         if result.skipped and self.on_alert:
             await self.on_alert("⚠️ Расписание для групп " + ", ".join(result.skipped) +
                                 " не обновлено: источник вернул подозрительно мало занятий.")
-        if result.changes:
-            self._merge_pending_notifications(result)
-            await self._persist_pending_notifications()
-        await self._notify_pending_changes()
+        async with self._notification_lock:
+            if result.changes:
+                self._merge_pending_notifications(result)
+                await self._persist_pending_notifications()
+            await self._notify_pending_changes()
         return SyncReport(True, f"Обновлено занятий: {result.total}", result)
 
     async def _notify_pending_changes(self) -> None:
@@ -150,15 +154,16 @@ class SyncService:
 
     async def apply_import(self, recs: list[LessonRec]) -> ApplyResult:
         """Ручной импорт файла: записи помечаются как ручные и не затираются синхронизацией."""
-        # Ручной импорт и плановая синхронизация используют одну очередь.
-        # Сериализуем их, чтобы параллельная доставка/сохранение не потеряли событие.
-        async with self._lock:
-            result = await self.repo.apply_lessons(recs, manual=True, guard=False)
+        result = await self.repo.apply_lessons(recs, manual=True, guard=False)
+        # Защищаем общую очередь, не занимая lock самой синхронизации:
+        # run_once должен продолжить работу после ручного импорта, а не вернуть
+        # предыдущий SyncReport как будто параллельный запрос уже синхронизировал данные.
+        async with self._notification_lock:
             if result.changes:
                 self._merge_pending_notifications(result)
                 await self._persist_pending_notifications()
             await self._notify_pending_changes()
-            return result
+        return result
 
     async def rollback(self, snapshot_id: int) -> bool:
         recs = await self.repo.load_snapshot(snapshot_id)
