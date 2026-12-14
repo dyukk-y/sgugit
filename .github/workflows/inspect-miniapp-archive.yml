@@ -1,0 +1,36 @@
+name: Inspect Mini App archive
+on:
+  push:
+    branches: [integration/inspect-miniapp-archive]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect archive contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "=== ARCHIVE FILE LIST ==="
+          unzip -Z1 sgugit_lk.zip | sed -n '1,240p'
+          echo "=== EXTRACT ==="
+          mkdir -p /tmp/miniapp
+          unzip -q sgugit_lk.zip -d /tmp/miniapp
+          ROOT="$(find /tmp/miniapp -mindepth 1 -maxdepth 1 -type d | head -1)"
+          echo "ROOT=$ROOT"
+          echo "=== PACKAGE ==="
+          if [ -f "$ROOT/package.json" ]; then cat "$ROOT/package.json"; fi
+          echo "=== TOP LEVEL ==="
+          find "$ROOT" -maxdepth 2 -type f -printf '%P (%s bytes)\n' | sort | sed -n '1,240p'
+          echo "=== ENV FILE NAMES (NO VALUES) ==="
+          find "$ROOT" -maxdepth 2 -type f -name '.env*' -printf '%P\n'
+          echo "=== SERVER ENTRYPOINT / PORT / API REFERENCES ==="
+          grep -RInE 'process\.env|listen\(|BOT_TOKEN|VAULT_KEY|APP_URL|MINI_APP_URL|api/' "$ROOT" --exclude='*.map' --exclude='*.lock' | head -200 || true
+          echo "=== NODE VERSION ==="
+          node --version
+          if [ -f "$ROOT/package.json" ]; then
+            cd "$ROOT"
+            npm test
+          fi
