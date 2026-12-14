@@ -425,7 +425,8 @@ class Repo:
                     # Не создаём две разные пары в одном временном слоте.
                     # Перенос в занятый слот должен быть исправлен администратором
                     # при настройке правила, а не превращаться в двойное расписание.
-                    if any(int(row["num"]) == target_num for row in day_rows):
+                    if any(int(row["num"]) == target_num and not row.get("cancelled")
+                           for row in day_rows):
                         continue
                     slot = next((row for row in day_rows
                                  if int(row["num"]) == target_num
