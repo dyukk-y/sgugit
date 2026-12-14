@@ -22,7 +22,6 @@ COPY miniapp/app.js ./miniapp/app.js
 COPY miniapp/server ./miniapp/server
 COPY miniapp/public ./miniapp/public
 COPY data/group_url_candidates.json ./data/group_url_candidates.json
-COPY entrypoint.sh ./entrypoint.sh
-RUN chmod 755 /app/entrypoint.sh && mkdir -p /app/data/backups
+RUN mkdir -p /app/data/backups
 
-CMD ["/app/entrypoint.sh"]
+CMD ["python", "-m", "app.main"]
