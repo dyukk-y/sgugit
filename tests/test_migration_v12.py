@@ -40,7 +40,7 @@ class MigrationV14Tests(unittest.TestCase):
                 index = await db.scalar(
                     "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?",
                     "ix_gsc_group_day_status")
-                self.assertEqual(version, 25)
+                self.assertEqual(version, 26)
                 staff_columns = await db.fetchall("PRAGMA table_info(staff)")
                 self.assertIn("position", {row["name"] for row in staff_columns})
                 self.assertIn("photo_url", {row["name"] for row in staff_columns})
@@ -62,6 +62,10 @@ class MigrationV14Tests(unittest.TestCase):
                     "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?",
                     "persistent_schedule_rules")
                 self.assertEqual(persistent_rules, 1)
+                persistent_transfers = await db.scalar(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?",
+                    "persistent_schedule_transfers")
+                self.assertEqual(persistent_transfers, 1)
                 persistent_columns = await db.fetchall("PRAGMA table_info(persistent_schedule_rules)")
                 self.assertIn("anchor_subject", {row["name"] for row in persistent_columns})
                 self.assertIn("lesson_num", {row["name"] for row in persistent_columns})
