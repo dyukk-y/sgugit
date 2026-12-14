@@ -31,46 +31,52 @@ class SyncService:
         self._lock = asyncio.Lock()
         self._last_report: SyncReport | None = None
         self._last_finished_monotonic = 0.0
-        self._pending_notifications: ApplyResult | None = self._load_pending_notifications()
+        self._pending_notifications: list[ApplyResult] = self._load_pending_notifications()
 
-    def _load_pending_notifications(self) -> ApplyResult | None:
+    @staticmethod
+    def _deserialize_pending_event(data: dict) -> ApplyResult:
+        return ApplyResult(
+            total=int(data.get("total", 0)),
+            changes={int(k): v for k, v in data.get("changes", {}).items()},
+            skipped=list(data.get("skipped", [])),
+            event_id=str(data.get("event_id") or ""),
+        )
+
+    def _load_pending_notifications(self) -> list[ApplyResult]:
         raw = self.repo.setting("sync_pending_notifications")
         if not raw:
-            return None
+            return []
         try:
             data = json.loads(raw)
-            return ApplyResult(
-                total=int(data.get("total", 0)),
-                changes={int(k): v for k, v in data.get("changes", {}).items()},
-                skipped=list(data.get("skipped", [])),
-                event_id=str(data.get("event_id") or ""),
-            )
+            # Совместимость со старым форматом: раньше в settings хранилось
+            # одно объединённое событие-словарь.
+            if isinstance(data, dict):
+                return [self._deserialize_pending_event(data)]
+            if isinstance(data, list):
+                return [self._deserialize_pending_event(item) for item in data if isinstance(item, dict)]
+            raise ValueError("ожидался объект или список событий")
         except (TypeError, ValueError, json.JSONDecodeError):
             log.exception("Некорректная сохранённая очередь уведомлений расписания")
-            return None
+            return []
 
     async def _persist_pending_notifications(self) -> None:
-        if self._pending_notifications is None:
-            await self.repo.set_setting("sync_pending_notifications", "")
-            return
-        item = self._pending_notifications
-        await self.repo.set_setting("sync_pending_notifications", json.dumps({
+        payload = [{
             "total": item.total,
             "changes": item.changes,
             "skipped": item.skipped,
             "event_id": item.event_id,
-        }, ensure_ascii=False))
+        } for item in self._pending_notifications]
+        await self.repo.set_setting(
+            "sync_pending_notifications",
+            json.dumps(payload, ensure_ascii=False) if payload else "",
+        )
 
     def _merge_pending_notifications(self, result: ApplyResult) -> None:
-        if self._pending_notifications is None:
-            self._pending_notifications = result
-            return
-        pending = self._pending_notifications
-        pending.total += result.total
-        pending.skipped = sorted(set(pending.skipped) | set(result.skipped))
-        for gid, changes in result.changes.items():
-            pending.changes.setdefault(gid, []).extend(changes)
-        pending.event_id = result.event_id
+        # Не объединяем разные события: у каждого свой event_id и свой набор
+        # ключей дедупликации в notifier. Иначе после частичной доставки новое
+        # изменение меняет fingerprint и повторно рассылает старое событие.
+        if result.changes:
+            self._pending_notifications.append(result)
 
     async def run_once(self) -> SyncReport:
         # Синхронизация может стартовать и фоновым заданием, и по запросу пользователя.
@@ -117,16 +123,19 @@ class SyncService:
         return SyncReport(True, f"Обновлено занятий: {result.total}", result)
 
     async def _notify_pending_changes(self) -> None:
-        if self.on_changes is None or self._pending_notifications is None:
+        if self.on_changes is None:
             return
-        try:
-            await self.on_changes(self._pending_notifications)
-        except Exception:
-            # Ошибка доставки не отменяет успешную синхронизацию. Сохраняем событие
-            # в памяти процесса и повторяем отправку при следующем цикле синхронизации.
-            log.exception("Не удалось отправить уведомления об изменениях; повторим позже")
-        else:
-            self._pending_notifications = None
+        while self._pending_notifications:
+            event = self._pending_notifications[0]
+            try:
+                await self.on_changes(event)
+            except Exception:
+                # Сохраняем неотправленное событие и все последующие события.
+                # Уже доставленные события не объединяются с новыми и остаются
+                # дедуплицируемыми по исходному event_id.
+                log.exception("Не удалось отправить уведомления об изменениях; повторим позже")
+                return
+            self._pending_notifications.pop(0)
             await self._persist_pending_notifications()
 
     async def _fail(self, message: str) -> SyncReport:
