@@ -53,18 +53,18 @@ class SyncNotificationQueueTests(unittest.IsolatedAsyncioTestCase):
             ["legacy-event", "new-event"],
         )
 
-    async def test_manual_import_waits_for_sync_queue_lock(self):
+    async def test_manual_import_waits_for_notification_queue_lock(self):
         class ImportRepo(FakeRepo):
             async def apply_lessons(self, recs, manual=False, guard=True):
                 return event("manual-import")
 
         repo = ImportRepo()
         service = SyncService(repo, empty_fetcher)
-        await service._lock.acquire()
+        await service._notification_lock.acquire()
         task = asyncio.create_task(service.apply_import([]))
         await asyncio.sleep(0)
         self.assertFalse(task.done())
-        service._lock.release()
+        service._notification_lock.release()
 
         result = await task
         self.assertEqual(result.event_id, "manual-import")
