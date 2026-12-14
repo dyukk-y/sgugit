@@ -150,12 +150,15 @@ class SyncService:
 
     async def apply_import(self, recs: list[LessonRec]) -> ApplyResult:
         """Ручной импорт файла: записи помечаются как ручные и не затираются синхронизацией."""
-        result = await self.repo.apply_lessons(recs, manual=True, guard=False)
-        if result.changes:
-            self._merge_pending_notifications(result)
-            await self._persist_pending_notifications()
-        await self._notify_pending_changes()
-        return result
+        # Ручной импорт и плановая синхронизация используют одну очередь.
+        # Сериализуем их, чтобы параллельная доставка/сохранение не потеряли событие.
+        async with self._lock:
+            result = await self.repo.apply_lessons(recs, manual=True, guard=False)
+            if result.changes:
+                self._merge_pending_notifications(result)
+                await self._persist_pending_notifications()
+            await self._notify_pending_changes()
+            return result
 
     async def rollback(self, snapshot_id: int) -> bool:
         recs = await self.repo.load_snapshot(snapshot_id)
