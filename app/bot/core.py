@@ -19,6 +19,7 @@ class Btn:
     text: str
     data: str | None = None
     url: str | None = None
+    web_app_url: str | None = None
 
 
 Kb = list[list[Btn]]
