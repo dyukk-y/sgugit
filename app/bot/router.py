@@ -160,6 +160,10 @@ async def handle_text(ctx: Ctx, text: str, text_html: str | None = None) -> Out:
     if logic_dean_offices.is_query(text):
         return Out(screen=logic_dean_offices.screen())
     if ctx.role == "teacher":
+        if ctx.repo.flag("ui_new_teacher") and ctx.user.get("_teacher_registered"):
+            answered = await logic_teacher.answer_text(ctx, text)
+            if answered is not None:
+                return answered
         return Out(screen=await logic_teacher.menu(ctx), clear_state=True)
     if not ctx.registered:
         return await logic_user.start(ctx)

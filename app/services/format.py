@@ -159,6 +159,16 @@ def short_lesson(l: dict) -> str:
     return "\n".join(_lesson_compact_lines(l))
 
 
+def plural(n: int, one: str, few: str, many: str) -> str:
+    """plural(3, "пара", "пары", "пар") → «3 пары»."""
+    tail = n % 100
+    if 11 <= tail <= 14:
+        word = many
+    else:
+        word = {1: one, 2: few, 3: few, 4: few}.get(n % 10, many)
+    return f"{n} {word}"
+
+
 def updated_word(ts: int, now: datetime) -> str:
     """«обновлено сегодня в 14:20» — подпись внизу расписания."""
     at = datetime.fromtimestamp(ts, now.tzinfo or tu.tz())

@@ -6,7 +6,7 @@ import re
 from datetime import date, timedelta
 
 from app import timeutil as tu
-from app.bot.core import Btn, Ctx, Kb, Out, Screen, home_btn, nav
+from app.bot.core import Btn, Ctx, Kb, Out, Screen, home_btn, label_btn, nav
 from app.bot import logic_find
 from app.db.repo import name_parts
 from app.services import format as fm
@@ -29,6 +29,32 @@ def _bounded_text(lines: list[str], limit: int = 3800) -> str:
     return "\n".join(result)
 
 
+def _where(lesson: dict) -> str:
+    """«ИС-11 · ауд. 215» — что важно преподавателю, кроме названия предмета."""
+    bits = []
+    if lesson.get("gname"):
+        bits.append(fm.esc(lesson["gname"]))
+    if lesson.get("room"):
+        bits.append(f"ауд. <b>{fm.esc(lesson['room'])}</b>")
+    return " · ".join(bits)
+
+
+def _status_line(active: list[dict], now) -> str | None:
+    current, upcoming = fm.now_status(active, now)
+    minute = now.hour * 60 + now.minute
+    if current:
+        left = (tu.hhmm_to_min(current["end_t"]) or minute) - minute
+        where = _where(current)
+        return (f"▶️ идёт сейчас: <b>{fm.esc(current['subject'])}</b>" + (f" · {where}" if where else "")
+                + f" · {fm.left_word(left)}")
+    if upcoming:
+        wait = (tu.hhmm_to_min(upcoming["start_t"]) or minute) - minute
+        where = _where(upcoming)
+        return (f"⏭ дальше в {fm.esc(upcoming['start_t'])}: <b>{fm.esc(upcoming['subject'])}</b>"
+                + (f" · {where}" if where else "") + f" · через {tu.fmt_duration(max(1, wait))}")
+    return None
+
+
 async def menu(ctx: Ctx) -> Screen:
     account = await ctx.repo.teacher_account(ctx.uid)
     if not account:
@@ -36,6 +62,8 @@ async def menu(ctx: Ctx) -> Screen:
                       [[Btn("👨‍🏫 Найти себя в справочнике", "p:register")], [Btn("🔄 Сменить режим", "p:student_help")]])
     today = await ctx.repo.teacher_lessons(*_teacher_name(account), tu.iso(ctx.today), tu.iso(ctx.today))
     active = [l for l in today if not l.get("cancelled")]
+    if ctx.repo.flag("ui_new_teacher"):
+        return await _menu_new(ctx, account, active)
     current, upcoming = fm.now_status(active, ctx.now)
     if current:
         status = (f"▶️ Сейчас идёт: <b>{fm.esc(current['subject'])}</b> "
@@ -64,6 +92,40 @@ async def menu(ctx: Ctx) -> Screen:
     return Screen(intro, rows)
 
 
+async def _menu_new(ctx: Ctx, account: dict, active: list[dict]) -> Screen:
+    lines = ["🧑‍🏫 <b>Кабинет преподавателя</b>", fm.esc(account["name"]), ""]
+    status = _status_line(active, ctx.now)
+    if status:
+        lines.append(status)
+    elif active:
+        lines.append("На сегодня пары закончились. Хорошего вечера!")
+    else:
+        lines.append("Сегодня пар нет.")
+    if active:
+        left = [l for l in active if (tu.hhmm_to_min(l["end_t"]) or 0) > ctx.now.hour * 60 + ctx.now.minute]
+        n = len(active)
+        lines.append(f"Сегодня {fm.plural(n, 'пара', 'пары', 'пар')}" + (f", осталось {len(left)}" if 0 < len(left) < n else ""))
+    if ctx.now.hour >= 17:
+        # Вечером чаще всего нужен завтрашний день — показываем его прямо в меню.
+        surname, initials = _teacher_name(account)
+        tom = ctx.today + timedelta(days=1)
+        nxt = [l for l in await ctx.repo.teacher_lessons(surname, initials, tu.iso(tom), tu.iso(tom)) if not l.get("cancelled")]
+        if nxt:
+            first = nxt[0]
+            lines.append(f"🌙 Завтра первая в {fm.esc(first['start_t'])} · {_where(first)}")
+        else:
+            lines.append("🌙 Завтра пар нет.")
+    rows: Kb = [
+        [Btn("📅 Сегодня", "p:day:today", style="primary"), Btn("Завтра", "p:day:tom"), Btn("Неделя", "p:week:cur")],
+        [Btn("⏭ Ближайшая", "p:next"), Btn("👥 Мои группы", "p:groups")],
+        [Btn("🏫 Свободные аудитории", "p:rooms"), Btn("🔄 Изменения", "p:chg")],
+        [Btn("🔎 Коллега", "p:find"), Btn("🔔 Уведомления", "p:notify"), Btn("📥 .ics", "p:ics")],
+        [Btn("❓ Помощь", "p:help"), Btn("💬 Поддержка", "me:fb")],
+    ]
+    return Screen("\n".join(lines) + "\n\n<i>Можно спросить словами: «пары завтра», «где следующая», «свободные аудитории».</i>",
+                  rows, rich=True)
+
+
 def _day_token(token: str, today: date) -> date:
     if token == "today":
         return today
@@ -86,7 +148,12 @@ async def day_screen(ctx: Ctx, token: str = "today") -> Screen:
     active = [l for l in lessons if not l.get("cancelled")]
     title = f"<b>{tu.DAYS_FULL[day.weekday()]}, {tu.fmt_date(day)}</b>"
     lines = [title, f"🧑‍🏫 {fm.esc(account['name'])}", ""]
-    if day == ctx.today:
+    new_look = ctx.repo.flag("ui_new_teacher")
+    if day == ctx.today and new_look:
+        status = _status_line(active, ctx.now)
+        if status:
+            lines.append(status)
+    elif day == ctx.today:
         current, upcoming = fm.now_status(active, ctx.now)
         if current:
             lines.append(f"▶️ Сейчас идёт: <b>{fm.esc(current['subject'])}</b> · до {fm.esc(current['end_t'])}")
@@ -94,6 +161,13 @@ async def day_screen(ctx: Ctx, token: str = "today") -> Screen:
             lines.append(f"⏭ Следующая: <b>{fm.esc(upcoming['subject'])}</b> · {fm.esc(upcoming['start_t'])}–{fm.esc(upcoming['end_t'])}")
     if not lessons:
         lines.append("Сегодня пар нет 🎉" if day == ctx.today else "На эту дату пар нет 🎉")
+        if new_look:
+            later = [l for l in await ctx.repo.teacher_lessons(surname, initials, tu.iso(day + timedelta(days=1)),
+                                                                tu.iso(day + timedelta(days=21)))
+                     if not l.get("cancelled")]
+            if later:
+                nd = tu.parse_iso(later[0]["day"])
+                lines.append(f"⏭ Ближайшая — <b>{tu.fmt_date(nd)}</b>, {fm.esc(later[0]['start_t'])} · {_where(later[0])}")
     else:
         for lesson in lessons:
             lines.extend(fm._lesson_compact_lines(lesson))
@@ -103,7 +177,20 @@ async def day_screen(ctx: Ctx, token: str = "today") -> Screen:
         if not active:
             lines.append("Все найденные занятия на эту дату отмечены как отменённые.")
     prev_day, next_day = tu.iso(day - timedelta(days=1)), tu.iso(day + timedelta(days=1))
-    kb: Kb = [
+    if new_look:
+        from app.bot.logic_schedule import day_label
+        tom = ctx.today + timedelta(days=1)
+        kb: Kb = [
+            [Btn(f"‹ {day_label(day - timedelta(days=1))}", f"p:day:{prev_day}"),
+             Btn("📆", f"p:cal:{day.year}-{day.month:02d}"),
+             Btn(f"{day_label(day + timedelta(days=1))} ›", f"p:day:{next_day}")],
+            [Btn("✓ Сегодня" if day == ctx.today else "Сегодня", "p:day:today"),
+             Btn("✓ Завтра" if day == tom else "Завтра", "p:day:tom"),
+             Btn("Неделя", f"p:week:{tu.iso(tu.monday_of(day))}")],
+            nav("p:menu"),
+        ]
+        return Screen(_bounded_text(lines), kb, rich=True)
+    kb = [
         [Btn("◀", f"p:day:{prev_day}"), Btn("📆 Дата", f"p:cal:{day.year}-{day.month:02d}"),
          Btn("▶", f"p:day:{next_day}")],
         [Btn("Сегодня", "p:day:today"), Btn("Завтра", "p:day:tom"),
@@ -147,10 +234,17 @@ async def week_screen(ctx: Ctx, token: str = "cur") -> Screen:
         items = by_day.get(tu.iso(day), [])
         if not items and offset >= 5:
             continue
-        lines.extend(["", f"📅 <b>{tu.DAYS_FULL[offset]}, {tu.fmt_dm(day)}</b>"])
-        if not items:
-            lines.append("Пар нет")
-            continue
+        if ctx.repo.flag("ui_new_teacher") and fm.NEW_LOOK:
+            mark = "☑️" if day < ctx.today else "📅"
+            tail = " · сегодня" if day == ctx.today else ""
+            lines.extend(["", f"{mark} <b>{tu.DAYS_FULL[offset]}, {tu.fmt_dm(day)}</b>{tail}" + ("" if items else " — пар нет")])
+            if not items:
+                continue
+        else:
+            lines.extend(["", f"📅 <b>{tu.DAYS_FULL[offset]}, {tu.fmt_dm(day)}</b>"])
+            if not items:
+                lines.append("Пар нет")
+                continue
         for lesson in items:
             any_lessons = True
             lines.extend(fm._lesson_compact_lines(lesson))
@@ -187,10 +281,10 @@ async def calendar_screen(ctx: Ctx, ym: str) -> Screen:
     prev_m = (first - timedelta(days=1)).replace(day=1)
     next_m = (first + timedelta(days=last_day)).replace(day=1)
     kb: Kb = [[Btn("◀", f"p:cal:{prev_m.year}-{prev_m.month:02d}"),
-               Btn(f"{tu.MONTHS_NOM[first.month - 1]} {first.year}", "noop"),
+               label_btn(f"{tu.MONTHS_NOM[first.month - 1]} {first.year}"),
                Btn("▶", f"p:cal:{next_m.year}-{next_m.month:02d}")],
-              [Btn(x, "noop") for x in tu.DAYS_SHORT]]
-    row: list[Btn] = [Btn(" ", "noop")] * first.weekday()
+              [label_btn(x) for x in tu.DAYS_SHORT]]
+    row: list[Btn] = [label_btn(" ")] * first.weekday()
     for n in range(1, last_day + 1):
         day = first.replace(day=n)
         label = f"{n}•" if tu.iso(day) in have else str(n)
@@ -201,7 +295,7 @@ async def calendar_screen(ctx: Ctx, ym: str) -> Screen:
             kb.append(row)
             row = []
     if row:
-        row += [Btn(" ", "noop")] * (7 - len(row))
+        row += [label_btn(" ")] * (7 - len(row))
         kb.append(row)
     kb.append([Btn("Сегодня", "p:day:today"), home_btn()])
     return Screen("<b>Календарь преподавателя</b>\n• — в этот день есть пары", kb)
@@ -228,7 +322,20 @@ def _room_floor(room: str) -> str:
     return f"{int(numbers[-1][0])} этаж (по номеру аудитории)"
 
 
-async def free_rooms_screen(ctx: Ctx) -> Screen:
+async def _pair_slots(ctx: Ctx, day: date) -> list[tuple[int, str, str]]:
+    """Звонки берём из самого расписания: номер пары → самое частое начало и конец."""
+    rows = await ctx.repo.db.fetchall(
+        "SELECT num, start_t, end_t, COUNT(*) AS c FROM lessons WHERE day = ? AND num > 0 "
+        "GROUP BY num, start_t, end_t ORDER BY num, c DESC", tu.iso(day))
+    slots: dict[int, tuple[str, str]] = {}
+    for r in rows:
+        slots.setdefault(int(r["num"]), (r["start_t"], r["end_t"]))
+    return [(n, a, b) for n, (a, b) in sorted(slots.items())]
+
+
+async def free_rooms_screen(ctx: Ctx, pair: int | None = None) -> Screen:
+    if ctx.repo.flag("ui_new_teacher"):
+        return await _free_rooms_new(ctx, pair)
     rooms, occupied = await ctx.repo.teacher_free_room_data(tu.iso(ctx.today), ctx.now.hour * 60 + ctx.now.minute)
     ordered = sorted(rooms, key=lambda r: (int(re.search(r"\d+", r).group()) if re.search(r"\d+", r) else 10**9, r.casefold()))
     unique: list[str] = []
@@ -247,6 +354,149 @@ async def free_rooms_screen(ctx: Ctx) -> Screen:
             body += f"\n…и ещё {len(free)-70}."
     body += "\n\n<i>Расчёт по загруженному расписанию. Если занятие перенесли или аудиторию используют вне расписания, данные могут отличаться.</i>"
     return Screen(body, [[Btn("🔄 Обновить", "p:rooms")], nav("p:menu")])
+
+
+async def _free_rooms_new(ctx: Ctx, pair: int | None) -> Screen:
+    slots = await _pair_slots(ctx, ctx.today)
+    now_min = ctx.now.hour * 60 + ctx.now.minute
+    if pair is None:
+        minute, title = now_min, "сейчас"
+    else:
+        slot = next((sl for sl in slots if sl[0] == pair), None)
+        if slot is None:
+            return Screen("Такой пары сегодня в расписании нет.", [[Btn("Сейчас", "p:rooms")], nav("p:menu")])
+        minute, title = (tu.hhmm_to_min(slot[1]) or 0) + 1, f"на {pair} пару · {slot[1]}–{slot[2]}"
+    rooms, occupied = await ctx.repo.teacher_free_room_data(tu.iso(ctx.today), minute)
+    unique: list[str] = []
+    for room in sorted(rooms, key=lambda r: (_room_identity(r), r.casefold())):
+        if not any(_same_room(room, seen) for seen in unique):
+            unique.append(room)
+    free = [room for room in unique if not any(_same_room(room, busy) for busy in occupied)]
+    lines = [f"🏫 <b>Свободные аудитории {title}</b>"]
+    if not rooms:
+        lines.append("В расписании пока нет списка аудиторий.")
+    elif not free:
+        lines.append("Все известные аудитории заняты по расписанию.")
+    else:
+        # По корпусам: так быстрее найти кабинет рядом, а не листать сплошной список.
+        by_corpus: dict[str, list[str]] = {}
+        for room in free:
+            corpus = _room_identity(room)[0]
+            by_corpus.setdefault(f"корпус {corpus}" if corpus else "главный корпус", []).append(room)
+        shown = 0
+        for corpus, items in sorted(by_corpus.items()):
+            chunk = items[:40]
+            shown += len(chunk)
+            lines.extend(["", f"<b>{fm.esc(corpus.capitalize())}</b> · {len(items)}",
+                          ", ".join(fm.esc(r) for r in chunk) + (" …" if len(items) > len(chunk) else "")])
+    lines.append("\n<i>По расписанию: внеплановые занятия бот не видит.</i>")
+    upcoming = [sl for sl in slots if (tu.hhmm_to_min(sl[2]) or 0) > now_min][:6]
+    kb: Kb = []
+    if upcoming:
+        kb.append([Btn(("✓ " if sl[0] == pair else "") + f"{sl[0]} пара", f"p:rooms:{sl[0]}") for sl in upcoming])
+    kb.append([Btn("✓ Сейчас" if pair is None else "Сейчас", "p:rooms")])
+    kb.append(nav("p:menu"))
+    return Screen("\n".join(lines), kb, rich=True)
+
+
+async def groups_screen(ctx: Ctx) -> Screen:
+    """Группы, у которых преподаватель ведёт в ближайшие две недели."""
+    account = await ctx.repo.teacher_account(ctx.uid)
+    if not account:
+        return await menu(ctx)
+    surname, initials = _teacher_name(account)
+    rows = [l for l in await ctx.repo.teacher_lessons(surname, initials, tu.iso(ctx.today), tu.iso(ctx.today + timedelta(days=14)))
+            if not l.get("cancelled")]
+    if not rows:
+        return Screen("В ближайшие две недели пар в расписании нет.", [nav("p:menu")])
+    now_iso, now_min = tu.iso(ctx.today), ctx.now.hour * 60 + ctx.now.minute
+    groups: dict[int, dict] = {}
+    for l in rows:
+        g = groups.setdefault(int(l["group_id"]), {"name": l["gname"], "count": 0, "next": None, "subjects": set()})
+        g["count"] += 1
+        g["subjects"].add(l["subject"])
+        ahead = l["day"] > now_iso or (l["day"] == now_iso and (tu.hhmm_to_min(l["start_t"]) or 0) > now_min)
+        if ahead and g["next"] is None:
+            g["next"] = l
+    lines = ["👥 <b>Мои группы</b> · ближайшие 2 недели", ""]
+    kb: Kb = []
+    for gid, g in sorted(groups.items(), key=lambda x: x[1]["name"]):
+        nxt = g["next"]
+        when = f"{fm.when_word(tu.parse_iso(nxt['day']), ctx.today)} в {nxt['start_t']}" if nxt else "—"
+        lines.append(f"<b>{fm.esc(g['name'])}</b> · {fm.plural(g['count'], 'пара', 'пары', 'пар')} · дальше {when}")
+        kb.append([Btn(g["name"], f"p:grp:{gid}")])
+    kb = [sum(kb[i:i + 3], []) for i in range(0, len(kb), 3)]
+    kb.append(nav("p:menu"))
+    return Screen("\n".join(lines), kb, rich=True)
+
+
+async def group_lessons_screen(ctx: Ctx, gid: int) -> Screen:
+    account = await ctx.repo.teacher_account(ctx.uid)
+    if not account:
+        return await menu(ctx)
+    surname, initials = _teacher_name(account)
+    rows = [l for l in await ctx.repo.teacher_lessons(surname, initials, tu.iso(ctx.today), tu.iso(ctx.today + timedelta(days=14)))
+            if int(l["group_id"]) == gid]
+    if not rows:
+        return Screen("С этой группой в ближайшие две недели пар нет.", [nav("p:groups")])
+    lines = [f"👥 <b>{fm.esc(rows[0]['gname'])}</b> · ваши пары на 2 недели"]
+    current_day = ""
+    for l in rows:
+        if l["day"] != current_day:
+            current_day = l["day"]
+            lines.extend(["", f"📅 <b>{tu.fmt_date(tu.parse_iso(l['day']))}</b>"])
+        lines.extend(fm._lesson_compact_lines(l))
+    return Screen(_bounded_text(lines), [nav("p:groups")], rich=True)
+
+
+async def changes_screen(ctx: Ctx) -> Screen:
+    """Отмены и добавления в ближайшие две недели — то, что легко пропустить."""
+    account = await ctx.repo.teacher_account(ctx.uid)
+    if not account:
+        return await menu(ctx)
+    surname, initials = _teacher_name(account)
+    rows = await ctx.repo.teacher_lessons(surname, initials, tu.iso(ctx.today), tu.iso(ctx.today + timedelta(days=14)))
+    marked = [l for l in rows if l.get("cancelled") or l.get("student_added") or l.get("manual")]
+    if not marked:
+        return Screen("🔄 Изменений на ближайшие две недели нет — всё по расписанию вуза.",
+                      [[Btn("📅 Неделя", "p:week:cur")], nav("p:menu")])
+    lines = ["🔄 <b>Изменения</b> · ближайшие 2 недели"]
+    for l in marked:
+        lines.extend(["", f"📅 <b>{tu.fmt_date(tu.parse_iso(l['day']))}</b>", *fm._lesson_compact_lines(l)])
+        if l.get("gname"):
+            lines.append(f"👥 Группа: {fm.esc(l['gname'])}")
+    lines.append("\n<i>Отмены отмечают студенты в чатах групп; официальное расписание — на сайте вуза.</i>")
+    return Screen(_bounded_text(lines), [[Btn("📅 Неделя", "p:week:cur")], nav("p:menu")], rich=True)
+
+
+async def answer_text(ctx: Ctx, text: str) -> Out | None:
+    """Вопросы словами в кабинете преподавателя. None — вопрос не про расписание."""
+    from app.services.nlu import detect_intent, norm
+
+    low = norm(text)
+    if "аудитор" in low and ("свобод" in low or "пуст" in low):
+        return Out(screen=await free_rooms_screen(ctx), clear_state=True)
+    if "групп" in low and ("мои" in low or "какие" in low or "у кого" in low):
+        return Out(screen=await groups_screen(ctx), clear_state=True)
+    intent = detect_intent(text, ctx.today, None, await ctx.repo.known_surnames())
+    if intent is None:
+        return None
+    if intent.name in ("next", "room") and intent.day is None:
+        return Out(screen=await next_screen(ctx), clear_state=True)
+    if intent.name == "week":
+        token = "next" if intent.week_shift == 1 else "cur"
+        return Out(screen=await week_screen(ctx, token), clear_state=True)
+    if intent.name in ("day", "count", "first", "last", "room", "next"):
+        return Out(screen=await day_screen(ctx, tu.iso(intent.day or ctx.today)), clear_state=True)
+    if intent.name == "changes":
+        return Out(screen=await changes_screen(ctx), clear_state=True)
+    if intent.name == "find_teacher" and intent.teacher:
+        scr = await logic_find.teacher_answer(ctx, intent.teacher)
+        scr.kb = [[Btn("🔎 Найти другого", "p:find")], nav("p:menu")]
+        return Out(screen=scr, clear_state=True)
+    if intent.name == "help":
+        return await on_cb(ctx, ["help"])
+    return None
 
 
 async def next_screen(ctx: Ctx) -> Screen:
@@ -339,7 +589,14 @@ async def on_cb(ctx: Ctx, parts: list[str]) -> Out:
     if act == "next":
         return Out(screen=await next_screen(ctx), clear_state=True)
     if act == "rooms":
-        return Out(screen=await free_rooms_screen(ctx), clear_state=True)
+        pair = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else None
+        return Out(screen=await free_rooms_screen(ctx, pair), clear_state=True)
+    if act == "groups":
+        return Out(screen=await groups_screen(ctx), clear_state=True)
+    if act == "grp" and len(parts) > 1 and parts[1].isdigit():
+        return Out(screen=await group_lessons_screen(ctx, int(parts[1])), clear_state=True)
+    if act == "chg":
+        return Out(screen=await changes_screen(ctx), clear_state=True)
     if act == "notify":
         from app.bot import logic_user
         return Out(screen=await logic_user.notif_screen(ctx), clear_state=True)
@@ -359,6 +616,12 @@ async def on_cb(ctx: Ctx, parts: list[str]) -> Out:
     if act == "find":
         return Out(screen=Screen("Напишите фамилию преподавателя (можно с инициалами). Покажу, какая пара идёт сейчас или когда будет ближайшая.",
                                  [nav("p:menu")]), state="p:find", state_data={})
+    if act == "help" and ctx.repo.flag("ui_new_teacher"):
+        return Out(screen=Screen(TEACHER_HELP, [
+            [Btn("🌐 Сайт СГУГиТ", url="https://sgugit.ru/")],
+            [Btn("🔄 Сменить преподавателя", "p:change"), Btn("🔀 Я студент", "p:student_help")],
+            nav("p:menu"),
+        ]), clear_state=True)
     if act == "help":
         help_text = ("<b>Как пользоваться кабинетом преподавателя</b>\n\n"
                      "📅 <b>Расписание на сегодня</b> — все ваши занятия на текущий день. Нажмите «Завтра» или «На неделю», чтобы перейти к другому периоду. Стрелки листают дни, кнопка «Дата» открывает календарь.\n\n"
@@ -378,6 +641,20 @@ async def on_cb(ctx: Ctx, parts: list[str]) -> Out:
             nav("p:menu"),
         ]), clear_state=True)
     return Out(toast="Неизвестное действие")
+
+
+TEACHER_HELP = (
+    "<b>Кабинет преподавателя</b>\n\n"
+    "📅 «Сегодня», «Завтра», «Неделя» — ваши пары со всеми группами. Дни листаются стрелками, "
+    "📆 открывает календарь.\n\n"
+    "👥 «Мои группы» — с кем занятия в ближайшие две недели и когда следующая встреча.\n\n"
+    "🏫 «Свободные аудитории» — сейчас или на любую пару сегодня, по корпусам.\n\n"
+    "🔄 «Изменения» — отмены и добавления, которые студенты отметили в чатах групп.\n\n"
+    "💬 Можно писать словами: «пары завтра», «где следующая пара», «свободные аудитории», «где Иванов».\n\n"
+    "🔔 Вечерняя сводка и напоминания перед парой — в «Уведомлениях». "
+    "«.ics» — файл для календаря телефона на 60 дней.\n\n"
+    "<i>Данные — из расписания на сайте вуза. Если что-то не так, напишите в «Поддержку».</i>"
+)
 
 
 async def on_text(ctx: Ctx, state: str, data: dict, text: str) -> Out:
