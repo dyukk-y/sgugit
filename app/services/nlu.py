@@ -18,10 +18,32 @@ ORDINALS = [("перв", 1), ("втор", 2), ("трет", 3), ("четверт"
 STOP = {"по", "на", "в", "и", "у", "с", "к", "о", "об", "а", "что", "как", "это", "нас", "нам", "мне", "мы"}
 
 
+# Частые опечатки и разговорные формы. Правим только то, что однозначно:
+# «распиание» никто не напишет, имея в виду что-то другое.
+_TYPOS = {
+    "распиание": "расписание", "расписане": "расписание", "расписаие": "расписание", "раписание": "расписание",
+    "рассписание": "расписание", "распесание": "расписание", "расписани": "расписание", "расп": "расписание",
+    "пари": "пары", "парры": "пары",
+    "чо": "что", "че": "что", "шо": "что", "чего": "что",
+    "щас": "сейчас", "счас": "сейчас", "ща": "сейчас",
+    "седня": "сегодня", "сёдня": "сегодня", "сегодн": "сегодня", "завра": "завтра", "зафтра": "завтра",
+    "ауд": "аудитория",
+}
+
+
+def _fix_word(w: str) -> str:
+    if w in _TYPOS:
+        return _TYPOS[w]
+    # «распсание», «расписанние» и прочие промахи по клавишам
+    if 7 <= len(w) <= 13 and w.startswith("ра") and not w.startswith("расписан") and difflib.SequenceMatcher(None, w, "расписание").ratio() >= 0.82:
+        return "расписание"
+    return w
+
+
 def norm(text: str) -> str:
     t = (text or "").lower().replace("ё", "е")
     t = re.sub(r"[^\w\s./:\-]", " ", t)
-    return " ".join(t.split())
+    return " ".join(_fix_word(w) for w in t.split())
 
 
 def _tokens(t: str) -> list[str]:
@@ -142,7 +164,10 @@ def _same_stem(a: str, t: str) -> bool:
             break
         cp += 1
     if len(a) <= 4:
-        return cp >= len(a) and len(t) <= len(a) + 3
+        if cp >= len(a) and len(t) <= len(a) + 3:
+            return True
+        # короткие разговорные названия склоняются: «инфа» → «инфу», «по инфе»
+        return len(a) == 4 and a[-1] in "аяо" and cp == 3 and len(t) <= 5 and t[3] in "аяоуеиыю"
     if cp >= 5 or (cp >= 4 and cp >= len(a) - 2):
         return True
     return len(a) >= 6 and len(t) >= 6 and difflib.SequenceMatcher(None, a, t).ratio() >= 0.86
@@ -329,6 +354,9 @@ def detect_intent(text: str, today: date, catalog: list[tuple[str, str]] | None 
              "обновилось ли расписание", "есть ли переносы", "были ли отмены", "что поменялось с парами",
              "какие пары изменили", "что нового по расписанию"):
         return mk("changes")
+    if ((any(x.startswith("расписан") for x in toks) or (has_par and not subject))
+            and any(x.startswith(("поменял", "изменил", "изменен", "обновил", "сдвинул", "отменил", "перенесл")) for x in toks)):
+        return mk("changes")
     if subject and any(x.startswith("последн") for x in toks) and (has_par or lesson_kind):
         return mk("last_subject")
     if (has_par and "перед" in toks
@@ -339,6 +367,7 @@ def detect_intent(text: str, today: date, catalog: list[tuple[str, str]] | None 
     # Не принимаем любое слово «задача/задание» за вопрос о домашней работе:
     # в групповой переписке это часто обычное обсуждение проектов и дел.
     hw_question = any(x.startswith(("дз", "домашк", "домашн")) or x == "д/з" for x in toks)
+    hw_question = hw_question or (_has(t, "на дом") and any(x in toks for x in ("что", "какое", "какие", "дали")))
     hw_question = hw_question or (
         any(x.startswith("задал") for x in toks)
         and any(x in toks for x in ("что", "какое", "какие", "когда"))
@@ -358,18 +387,34 @@ def detect_intent(text: str, today: date, catalog: list[tuple[str, str]] | None 
     if any(x.startswith(("аудитор", "кабинет")) or x in ("каб", "куда", "где") for x in toks) and (has_par or subject or num):
         return mk("room")
     starts = _before(toks, ("когда", "сколько", "скольки"), ("начин", "начал", "начнем", "начнутся", "начнется"))
-    if (_has(t, "первая пара", "первой пар", "первую пар", "к скольки", "с какой пары", "начало пар",
-             "когда первая", "первая завтра") or starts
+    morning = _before(toks, ("сколько", "скольки", "когда"), ("встава", "выход", "универ", "вуз", "ехать", "приход"))
+    if (_has(t, "первая пара", "первой пар", "первую пар", "к скольки", "ко скольки", "с какой пары", "к какой паре",
+             "начало пар", "когда первая", "первая завтра", "к первой", "ко второй", "к третьей") or starts or morning
             or (num == 1 and has_par and not _has(t, "где", "аудитор", "кабинет", "кто"))):
         return mk("first", num=1)
     ends = _before(toks, ("когда", "сколько", "скольки"), ("заканчив", "кончаем", "кончают", "кончатся", "закончим",
-                                                         "закончатся", "домой", "свободн"))
+                                                         "закончатся", "домой", "свободн", "освобожд"))
     if (_has(t, "последняя пара", "последней пар", "последнюю пар", "до скольки", "конец пар", "когда домой") or ends):
         return mk("last")
+    next_words = any(x.startswith(("следующ", "дальше")) for x in toks) or _has(t, "после этой")
+    if not subject and not explicit and (
+            (has_par and next_words)
+            or (_has(t, "сейчас") and any(x in toks for x in ("куда", "что", "какая", "какой")) and len(toks) <= 4)
+            or (next_words and len(toks) <= 3 and any(x in toks for x in ("что", "какая", "какой", "какое")))):
+        return mk("next")
     if _has(t, "следующая пара", "следующей пар", "следующую пар", "что дальше", "какая дальше", "что сейчас",
             "какая сейчас", "сейчас пара", "текущая пара", "какая щас", "что щас", "что потом", "какая пара сейчас",
             "что у нас сейчас", "что сейчас идет", "что идет") or (has_par and _has(t, "сейчас", "щас") and not explicit):
         return mk("next")
+    # лекции, лабы и семинары — тоже «пары», когда спрашивают, будут ли они вообще
+    has_lesson = has_par or any(x.startswith(("лекци", "лаб", "семинар", "практик")) for x in toks)
+    # «сколько пар» — про количество, а «во сколько пара» — про время
+    how_many = any(x in ("сколько", "скольки") and (i == 0 or toks[i - 1] not in ("во", "в", "к", "ко", "до", "со", "с"))
+                   for i, x in enumerate(toks))
+    asks_if = (how_many or any(x in toks for x in ("ли", "есть", "будет", "будут"))) and not any(
+        x in toks for x in ("что", "какие", "какая", "какой", "где", "кто"))
+    if has_lesson and asks_if and not subject:
+        return mk("count")
     if _has(t, "сколько пар", "много пар", "есть ли пары", "есть пары", "выходной", "пары будут", "будут ли пары",
             "пар нет", "без пар", "учимся", "учебный день", "занятия будут", "будут занятия", "пары есть") or (
             has_par and ("ли" in toks or ("есть" in toks and "что" not in toks and "какие" not in toks))):
@@ -380,7 +425,7 @@ def detect_intent(text: str, today: date, catalog: list[tuple[str, str]] | None 
         return mk("teacher")
     if any(x.startswith(("аудитор", "кабинет")) or x in ("каб", "куда", "где") for x in toks) and (has_par or subject or num):
         return mk("room")
-    if "когда" in toks and subject:
+    if subject and ("когда" in toks or _has(t, "во сколько", "в сколько", "со скольки")):
         return mk("when_subject")
     if subject and (explicit or any(x in toks for x in ("будет", "будут", "есть", "ли", "состоится", "состоятся", "отменили",
                                                        "отменена", "отменят", "перенесли", "перенесена", "идем", "идет", "нет"))):
@@ -388,6 +433,16 @@ def detect_intent(text: str, today: date, catalog: list[tuple[str, str]] | None 
     if has_par or any(x.startswith(("расписан", "занят", "лекци", "семинар")) for x in toks):
         return mk("day")
     if explicit and any(x in toks for x in ("что", "какие", "какое")) and len(toks) <= 5:
+        return mk("day")
+    if explicit and any(x.startswith(("аудитор", "кабинет")) for x in toks):
+        return mk("room")
+    if explicit and not subject and _has(t, "во сколько", "в сколько", "на сколько", "ко скольки", "к скольки",
+                                         "с какой", "к какой", "ко какой"):
+        return mk("first", num=1)
+    if explicit and any(x.startswith(("учебн", "выходн")) for x in toks):
+        return mk("count")
+    # уточнение в продолжение разговора: «а завтра?», «а в пятницу»
+    if explicit and toks[0] in ("а", "ну", "и") and len(toks) <= 3:
         return mk("day")
     return None
 
