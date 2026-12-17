@@ -1,0 +1,147 @@
+"""Сквозная проверка через настоящий aiogram: Update → Dispatcher → наши обработчики → запросы к Telegram.
+
+Сеть подменена сессией, которая записывает методы Bot API и отвечает правдоподобными
+объектами. Так ловятся ошибки склейки, которые не видны тестам runtime.process:
+перехват кнопок чужим обработчиком, неверные поля кнопок, падение на rich-сообщениях.
+"""
+import asyncio
+import unittest
+from datetime import datetime
+
+try:
+    import aiogram
+    from aiogram import Bot, Dispatcher
+    from aiogram.client.session.base import BaseSession
+    from aiogram.types import Message, Update
+    REAL = not hasattr(aiogram, "_Magic")
+except ImportError:  # в CI без aiogram тест просто пропускается
+    REAL = False
+
+
+if REAL:
+    class RecordingSession(BaseSession):
+        def __init__(self):
+            super().__init__()
+            self.calls = []
+            self.next_id = 500
+
+        async def make_request(self, bot, method, timeout=None):
+            name = type(method).__name__
+            self.calls.append((name, method))
+            if name.startswith(("Send", "Edit")):
+                self.next_id += 1
+                chat_id = getattr(method, "chat_id", 0) or 0
+                return Message.model_validate({
+                    "message_id": self.next_id, "date": 1700000000, "text": "ok",
+                    "chat": {"id": chat_id, "type": "private" if int(chat_id) > 0 else "supergroup"},
+                })
+            return True
+
+        async def close(self):
+            pass
+
+        async def stream_content(self, *a, **k):  # pragma: no cover - файлы не скачиваем
+            if False:
+                yield b""
+
+        def names(self):
+            return [n for n, _ in self.calls]
+
+        def last(self, prefix):
+            return next(m for n, m in reversed(self.calls) if n.startswith(prefix))
+
+
+def _user(uid):
+    return {"id": uid, "is_bot": False, "first_name": f"U{uid}", "username": f"u{uid}"}
+
+
+@unittest.skipUnless(REAL, "нужен настоящий aiogram")
+class AiogramEndToEnd(unittest.TestCase):
+    def setUp(self):
+        self.loop = asyncio.new_event_loop()
+
+    def tearDown(self):
+        self.loop.close()
+
+    def run_async(self, coro):
+        return self.loop.run_until_complete(coro)
+
+    async def _app(self, consent="1"):
+        from app.bot import tg
+        from tests.test_flows import CFG, Sim
+
+        sim = await Sim().setup()
+        await sim.repo.set_setting("consent_required", consent)
+        session = RecordingSession()
+        bot = Bot("123:ABC", session=session)
+        app = tg.App(bot=bot, repo=sim.repo, cfg=CFG, sender=tg.Sender(bot, sim.repo), services=sim.svc, username="testbot")
+        app.services["bot"] = bot
+        dp = Dispatcher()
+        dp.include_router(tg.build_router(app))
+        self.update_id = 0
+        return sim, session, bot, dp
+
+    async def _text(self, dp, bot, uid, text):
+        self.update_id += 1
+        upd = Update.model_validate({"update_id": self.update_id, "message": {
+            "message_id": self.update_id, "date": int(datetime.now().timestamp()),
+            "chat": {"id": uid, "type": "private"}, "from": _user(uid), "text": text}})
+        await dp.feed_update(bot, upd)
+
+    async def _press(self, dp, bot, uid, data, mid=1):
+        self.update_id += 1
+        upd = Update.model_validate({"update_id": self.update_id, "callback_query": {
+            "id": str(self.update_id), "from": _user(uid), "chat_instance": "x", "data": data,
+            "message": {"message_id": mid, "date": 1700000000, "chat": {"id": uid, "type": "private"}, "text": "old"}}})
+        await dp.feed_update(bot, upd)
+
+    @staticmethod
+    def _buttons(method):
+        markup = getattr(method, "reply_markup", None)
+        return [b for row in (markup.inline_keyboard if markup else []) for b in row]
+
+    def test_consent_button_reaches_consent_handler(self):
+        async def go():
+            sim, session, bot, dp = await self._app(consent="1")
+            await self._text(dp, bot, 100, "/start")
+            sent = session.last("Send")
+            datas = [b.callback_data for b in self._buttons(sent)]
+            self.assertIn("pd:ok", datas)
+            await self._press(dp, bot, 100, "pd:ok")
+            user = await sim.repo.get_user(100)
+            self.assertEqual(user["consent_ver"], "1")
+            await sim.db.close()
+        self.run_async(go())
+
+    def test_schedule_buttons_are_valid_for_telegram(self):
+        async def go():
+            sim, session, bot, dp = await self._app(consent="0")
+            await sim.register(100)
+            await self._press(dp, bot, 100, "s:c:2026-10")
+            method = next(m for n, m in reversed(session.calls) if getattr(m, "reply_markup", None))
+            buttons = self._buttons(method)
+            header = next(b for b in buttons if b.text == "Пн")
+            self.assertIsNotNone(header.disabled)
+            self.assertIsNone(header.callback_data)
+            # сериализация в JSON для Telegram не должна падать
+            method.reply_markup.model_dump_json(exclude_none=True)
+            await sim.db.close()
+        self.run_async(go())
+
+    def test_main_menu_and_day_render_without_errors(self):
+        async def go():
+            sim, session, bot, dp = await self._app(consent="0")
+            await sim.register(100)
+            before = len(session.calls)
+            await self._text(dp, bot, 100, "/menu")
+            await self._press(dp, bot, 100, "s:d:today")
+            names = session.names()[before:]
+            self.assertTrue(any(n.startswith(("Send", "Edit")) for n in names), names)
+            styles = {getattr(b, "style", None) for n, m in session.calls[before:] for b in self._buttons(m)}
+            self.assertIn("primary", styles)
+            await sim.db.close()
+        self.run_async(go())
+
+
+if __name__ == "__main__":
+    unittest.main()
