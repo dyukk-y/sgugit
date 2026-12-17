@@ -142,6 +142,45 @@ class AiogramEndToEnd(unittest.TestCase):
             await sim.db.close()
         self.run_async(go())
 
+    def test_every_new_button_renders(self):
+        """Все новые экраны проходят через aiogram без исключений и что-то отправляют."""
+        async def go():
+            sim, session, bot, dp = await self._app(consent="0")
+            errors = []
+
+            async def on_error(event):
+                errors.append(repr(event.exception))
+                return True
+            dp.errors.register(on_error)
+            await sim.register(100)
+            student = ["m:home", "s:d:today", "s:d:2026-10-17", "s:w:cur", "s:c:2026-10", "me:menu", "me:help",
+                       "me:forget", "me:findt"]
+            for data in student:
+                await self._press(dp, bot, 100, data)
+            await self._text(dp, bot, 100, "Петров")
+            for data in ["me:ft:2026-10-15", "me:ftw:2026-10-12", "me:ftc:2026-10", "me:ft:2026-10-17"]:
+                await self._press(dp, bot, 100, data)
+            await self._text(dp, bot, 1, "/start")
+            for data in ["ad:menu", "ad:status", "ad:switches", "ad:aud:all", "ad:aud:set"]:
+                await self._press(dp, bot, 1, data)
+            await self._text(dp, bot, 1, "/status")
+            # преподаватель
+            await self._text(dp, bot, 200, "/start"); await self._text(dp, bot, 200, "ИС-11")
+            gid = (await sim.repo.search_groups("ис11"))[0]["id"]
+            await self._press(dp, bot, 200, f"r:g:{gid}")
+            await self._press(dp, bot, 200, "p:register"); await self._text(dp, bot, 200, "Сидоров")
+            tid = (await sim.repo.search_teachers("сидоров"))[0]["id"]
+            await self._press(dp, bot, 200, f"p:choose:{tid}")
+            for data in ["p:menu", "p:day:today", "p:week:cur", "p:cal:2026-10", "p:groups", f"p:grp:{gid}", "p:chg",
+                         "p:rooms", "p:rooms:3", "p:help"]:
+                await self._press(dp, bot, 200, data)
+            await self._text(dp, bot, 200, "какие пары завтра")
+            self.assertEqual(errors, [])
+            alerts = [m.text for n, m in session.calls if n == "AnswerCallbackQuery" and getattr(m, "show_alert", False)]
+            self.assertEqual(alerts, [])
+            await sim.db.close()
+        self.run_async(go())
+
 
 if __name__ == "__main__":
     unittest.main()
