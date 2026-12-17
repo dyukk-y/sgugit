@@ -146,12 +146,18 @@ class Sender:
     def __init__(self, bot: Bot, repo: Repo, rate: float = 20.0):
         self.bot, self.repo, self.rate = bot, repo, rate
         self.q: asyncio.Queue = asyncio.Queue()
+        self._busy = False  # сообщение уже взято из очереди и прямо сейчас отправляется
         self.task: asyncio.Task | None = None
 
     def start(self) -> None:
         self.task = asyncio.create_task(self._run(), name="sender")
 
-    async def stop(self) -> None:
+    async def stop(self, drain_sec: float = 0) -> None:
+        # При перезапуске даём очереди несколько секунд дослать то, что уже обещали людям.
+        if self.task and drain_sec > 0:
+            deadline = time.monotonic() + drain_sec
+            while (not self.q.empty() or self._busy) and time.monotonic() < deadline and not self.task.done():
+                await asyncio.sleep(0.1)
         if self.task:
             self.task.cancel()
             try:
@@ -177,6 +183,7 @@ class Sender:
             chat_id, screen, attempt, completion = await self.q.get()
             delivered = False
             requeued = False
+            self._busy = True
             try:
                 await self._send(chat_id, screen)
                 delivered = True
@@ -201,6 +208,7 @@ class Sender:
             except Exception:  # noqa: BLE001 - рассылка не должна падать из-за одного получателя
                 log.exception("Ошибка отправки %s", chat_id)
             finally:
+                self._busy = False
                 if completion is not None and not completion.done() and not requeued:
                     completion.set_result(delivered)
             await asyncio.sleep(1.0 / self.rate)

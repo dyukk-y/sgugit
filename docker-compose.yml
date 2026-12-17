@@ -1,4 +1,5 @@
 # Локальный запуск: docker compose up --build
+# На Bothost этот файл не используется — там свой контейнер и HTTPS-прокси.
 services:
   db:
     image: postgres:16-alpine
@@ -14,9 +15,17 @@ services:
     environment:
       DATABASE_URL: postgresql://bot:bot@db:5432/bot
       PORT: 3000
+      # локально перед Mini App нет прокси: заголовку X-Forwarded-For не верим,
+      # иначе лимит попыток входа обходится подменой адреса
+      TRUST_PROXY: "false"
     ports:
-      - "3000:3000"
+      # только с этого компьютера; наружу Mini App открывают через HTTPS-прокси
+      - "127.0.0.1:3000:3000"
+    volumes:
+      # локальные бэкапы и прочие файлы бота переживают пересборку контейнера
+      - botdata:/app/data
     depends_on: [db]
     restart: unless-stopped
 volumes:
   pgdata:
+  botdata:

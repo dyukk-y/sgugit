@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import shutil
+import signal
 import time
 import sys
 from pathlib import Path
@@ -39,7 +40,23 @@ ALLOWED_UPDATES = ["message", "callback_query", "my_chat_member", "inline_query"
 MINIAPP_ENTRY = Path(__file__).resolve().parent.parent / "miniapp" / "app.js"
 
 
-async def run_miniapp() -> None:
+class CrashWatch:
+    """Считает падения Mini App: одно-два можно пережить молча, частые — повод написать админу."""
+
+    def __init__(self, limit: int = 3, window_sec: float = 600, quiet_sec: float = 3600):
+        self.limit, self.window, self.quiet = limit, window_sec, quiet_sec
+        self.crashes: list[float] = []
+        self.last_alert = float("-inf")
+
+    def record(self, now: float) -> bool:
+        self.crashes = [t for t in self.crashes if now - t < self.window] + [now]
+        if len(self.crashes) >= self.limit and now - self.last_alert >= self.quiet:
+            self.last_alert = now
+            return True
+        return False
+
+
+async def run_miniapp(alert=None) -> None:
     """Запускает Mini App рядом с ботом и перезапускает Node.js при падении."""
     node = shutil.which("node")
     if not node:
@@ -49,6 +66,7 @@ async def run_miniapp() -> None:
         log.error("Mini App не запущен: нет файла %s", MINIAPP_ENTRY)
         return
 
+    watch = CrashWatch()
     while True:
         proc = await asyncio.create_subprocess_exec(node, str(MINIAPP_ENTRY))
         log.info("Mini App запущен, pid %s", proc.pid)
@@ -64,7 +82,20 @@ async def run_miniapp() -> None:
                     await proc.wait()
             raise
         log.error("Mini App завершился с кодом %s, перезапуск через 5 с", code)
+        if alert is not None and watch.record(time.monotonic()):
+            await alert(f"⚠️ Mini App (личный кабинет) падает: {len(watch.crashes)} раза за 10 минут, "
+                        f"последний код {code}. Бот работает, кабинет — с перебоями. Загляните в логи Bothost.")
         await asyncio.sleep(5)
+
+
+def _stop_on_signals(stop: asyncio.Event) -> None:
+    """Docker останавливает контейнер сигналом SIGTERM — завершаемся штатно, а не обрывом."""
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            loop.add_signal_handler(sig, stop.set)
+        except (NotImplementedError, RuntimeError):  # Windows
+            pass
 
 
 async def set_commands(bot: Bot) -> None:
@@ -156,7 +187,7 @@ async def main() -> None:
                     "/admin → Бэкап → «Восстановить из файла» и пришлите последний бэкап.")
     sender.start()
     tasks = background.start_all(app, sync, directory, notifier)
-    miniapp_task = asyncio.create_task(run_miniapp())
+    miniapp_task = asyncio.create_task(run_miniapp(alert))
     try:
         if cfg.webhook_url:
             await bot.set_webhook(cfg.webhook_url + cfg.webhook_path,
@@ -170,8 +201,10 @@ async def main() -> None:
             site = web.TCPSite(runner, "0.0.0.0", cfg.webhook_port)
             await site.start()
             log.info("Webhook слушает порт %s, путь %s", cfg.webhook_port, cfg.webhook_path)
+            stop = asyncio.Event()
+            _stop_on_signals(stop)  # в polling это делает aiogram, здесь — сами
             try:
-                await asyncio.Event().wait()
+                await stop.wait()
             finally:
                 await runner.cleanup()
         else:
@@ -182,7 +215,7 @@ async def main() -> None:
         for t in tasks:
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-        await sender.stop()
+        await sender.stop(drain_sec=5)
         await bot.session.close()
         await db.close()
 

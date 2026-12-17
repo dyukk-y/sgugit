@@ -122,3 +122,14 @@ class SenderDeliveryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SenderShutdownTests(unittest.IsolatedAsyncioTestCase):
+    async def test_stop_lets_queue_finish_before_cancel(self):
+        bot = FakeBot()
+        sender = Sender(bot, FakeRepo(), rate=1000)
+        sender.start()
+        for i in range(3):
+            await sender.enqueue(10 + i, Screen(f"сообщение {i}"))
+        await sender.stop(drain_sec=2)
+        self.assertEqual(len(bot.calls), 3)
