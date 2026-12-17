@@ -43,7 +43,8 @@ DEFAULT_SETTINGS = {
 }
 
 USER_COLS = {"username", "tg_name", "group_id", "fio", "fio_status", "role", "admin_perms", "head_blocked", "hw_blocked", "banned",
-             "bot_blocked", "subgroup", "n_enabled", "fio_submitted_at", "private_started", "n_evening", "n_evening_time", "n_before", "n_changes", "session_notify", "session_notify_days", "last_seen"}
+             "bot_blocked", "subgroup", "n_enabled", "fio_submitted_at", "private_started", "n_evening", "n_evening_time", "n_before", "n_changes", "session_notify", "session_notify_days", "last_seen",
+             "consent_at", "consent_ver"}
 CHAT_COLS = {"title", "group_id", "smart_mode", "autodelete_min", "evening_on", "evening_time", "added_by", "active",
              "wait_min", "changes_on", "pin_on", "notifications_on", "cleanup_on", "private_questions"}
 
@@ -160,6 +161,30 @@ class Repo:
             await self.db.execute("UPDATE users SET last_seen = ? WHERE id = ?", now, uid, volatile=True)
             u["last_seen"] = now
         return u
+
+    async def forget_user(self, uid: int) -> None:
+        """«Удалить мои данные»: стираем профиль и всё личное, оставляя голый id.
+
+        id остаётся, чтобы не обойти бан или запрет на задания удалением данных.
+        Общие задания группы и журнал аудита не трогаем: первое — содержимое
+        группы, второе — защита от злоупотреблений (об этом сказано в «Подробнее»).
+        """
+        async with self.db.tx() as t:
+            await t.execute(
+                "UPDATE users SET username = NULL, tg_name = NULL, fio = NULL, fio_status = 'none', group_id = NULL, "
+                "subgroup = NULL, role = 'student', private_started = 0, fio_submitted_at = NULL, "
+                "consent_at = 0, consent_ver = '' WHERE id = ?", (uid,))
+            for table in ("fsm", "hw_done", "ratings", "teacher_rating_scores", "teacher_rating_comments",
+                          "teacher_review_reactions", "teacher_review_replies", "teacher_accounts",
+                          "pending_questions", "support_messages", "support_tickets", "analytics_events"):
+                await t.execute(f"DELETE FROM {table} WHERE user_id = ?", (uid,))
+            await t.execute("DELETE FROM teacher_review_reactions WHERE review_id IN "
+                            "(SELECT id FROM teacher_reviews WHERE user_id = ?)", (uid,))
+            await t.execute("DELETE FROM teacher_review_replies WHERE review_id IN "
+                            "(SELECT id FROM teacher_reviews WHERE user_id = ?)", (uid,))
+            await t.execute("DELETE FROM teacher_reviews WHERE user_id = ?", (uid,))
+            # в отметках об отменах осталась подпись с именем — обезличиваем
+            await t.execute("UPDATE group_schedule_changes SET author_label = 'студент' WHERE author_id = ?", (uid,))
 
     async def ensure_user(self, uid: int) -> dict:
         u = await self.get_user(uid)

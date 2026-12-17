@@ -2,7 +2,7 @@ import asyncio
 import unittest
 
 from app.db.core import Database
-from app.db.schema import migrate
+from app.db.schema import MIGRATIONS, migrate
 
 
 class MigrationV14Tests(unittest.TestCase):
@@ -25,6 +25,8 @@ class MigrationV14Tests(unittest.TestCase):
                 await db.execute("ALTER TABLE users DROP COLUMN hw_blocked")
                 await db.execute("ALTER TABLE users DROP COLUMN session_notify")
                 await db.execute("ALTER TABLE users DROP COLUMN session_notify_days")
+                await db.execute("ALTER TABLE users DROP COLUMN consent_at")
+                await db.execute("ALTER TABLE users DROP COLUMN consent_ver")
                 await db.execute("DROP TABLE session_events")
                 await db.execute("ALTER TABLE staff DROP COLUMN photo_url")
                 await db.execute("ALTER TABLE staff DROP COLUMN position")
@@ -40,7 +42,8 @@ class MigrationV14Tests(unittest.TestCase):
                 index = await db.scalar(
                     "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?",
                     "ix_gsc_group_day_status")
-                self.assertEqual(version, 26)
+                self.assertEqual(version, MIGRATIONS[-1][0])
+                self.assertEqual(await db.scalar("SELECT consent_ver FROM users WHERE id = ?", 101), "")
                 staff_columns = await db.fetchall("PRAGMA table_info(staff)")
                 self.assertIn("position", {row["name"] for row in staff_columns})
                 self.assertIn("photo_url", {row["name"] for row in staff_columns})

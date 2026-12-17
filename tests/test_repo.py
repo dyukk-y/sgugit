@@ -283,7 +283,7 @@ class T(unittest.TestCase):
                 "room_mode, room, note, active, created_by, created_at) "
                 "VALUES (?, 1, ?, ?, 3, 'all', 'none', '', '', 1, 10, 1)",
                 group_id, "Математика", "Физика")
-            self.assertEqual(await migrate(db), 26)
+            self.assertEqual(await migrate(db), MIGRATIONS[-1][0])
             legacy = await db.fetchone(
                 "SELECT id, active FROM persistent_schedule_rules WHERE id = ?", legacy_id)
             self.assertEqual(legacy, {"id": legacy_id, "active": 0})

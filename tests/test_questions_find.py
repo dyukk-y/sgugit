@@ -16,7 +16,7 @@ NOW = datetime(2026, 10, 14, 10, 30, tzinfo=tu.tz())  # среда 10:30
 def L(g, day, num, subj, teacher, room, start, end, kind="лекция"): return LessonRec(g, day, num, start, end, subj, teacher, room, kind)
 
 async def setup():
-    db = Database("sqlite:///:memory:"); await db.connect(); await migrate(db); r = Repo(db); await r.load_settings()
+    db = Database("sqlite:///:memory:"); await db.connect(); await migrate(db); r = Repo(db); await r.load_settings(); await r.set_setting("consent_required", "0")
     await r.apply_lessons([
         L("ИС-11", "2026-10-14", 1, "Маркшейдерско-геодезические приборы", "Крылов А. А.", "215", "10:15", "11:50", "практика"),
         L("ИС-11", "2026-10-15", 1, "Маркшейдерско-геодезические приборы", "Крылов А. А.", "215", "10:15", "11:50", "практика"),

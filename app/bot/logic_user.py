@@ -6,7 +6,7 @@ from datetime import datetime, date, timedelta
 
 from app import timeutil as tu
 from app.bot import logic_schedule as ls, logic_teacher
-from app.bot.core import Btn, Ctx, Kb, Out, Screen, b, daily_quota, home_btn, label_btn, nav
+from app.bot.core import Btn, Ctx, Kb, Out, Screen, b, daily_quota, danger_btn, home_btn, label_btn, nav
 from app.db.repo import canonical_group_name, norm_group
 from app.services import format as fm
 from app.services.fio import validate_fio
@@ -302,8 +302,27 @@ async def more_menu(ctx: Ctx) -> Screen:
     ]
     if ctx.is_admin:
         kb.append([Btn("🛠 Админ-панель", "ad:menu")])
+    else:
+        # опасное — в самом низу, отдельной строкой
+        kb.append([Btn("⚠️ Удалить мои данные", "me:forget")])
     kb.append([home_btn()])
     return Screen("<b>⚙️ Настройки</b>\nУведомления, профиль, группа и помощь — всё в одном месте.", kb)
+
+
+async def _forget(ctx: Ctx, confirm: bool) -> Out:
+    if ctx.is_admin:
+        return Out(toast="Сначала снимите с себя права администратора", alert=True)
+    if not confirm:
+        return Out(screen=Screen(
+            "Удалить ваши данные из бота?\n\n"
+            "Сотрутся ФИО, группа, настройки уведомлений, обращения в поддержку и отметки о выполненных заданиях. "
+            "Задания, которые вы добавили для группы, останутся у группы без вашего имени.\n\n"
+            "Отменить это нельзя. Вернуться можно в любой момент через /start.",
+            [[danger_btn("Удалить", "me:forget:y"), Btn("Отмена", "me:menu")]]))
+    await ctx.repo.audit(ctx.uid, "forget_me", "")
+    await ctx.repo.forget_user(ctx.uid)
+    return Out(screen=Screen("Готово — ваши данные удалены. Если захотите вернуться, нажмите /start."),
+               clear_state=True)
 
 
 def _status_text(ctx: Ctx) -> str:
@@ -726,6 +745,8 @@ async def on_cb_me(ctx: Ctx, parts: list[str]) -> Out:
     if act == "findt":
         return Out(screen=Screen("Напишите фамилию преподавателя (можно с инициалами): покажу, где он сейчас или где его найти.",
                                  [nav("m:home")]), state="me:findt", state_data={})
+    if act == "forget":
+        return await _forget(ctx, len(parts) > 1 and parts[1] == "y")
     if act in ("findt_today", "findt_date", "ft", "ftw", "ftc", "ftp"):
         return await _teacher_nav(ctx, act, parts[1] if len(parts) > 1 else "")
     if act == "ics":

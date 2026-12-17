@@ -210,7 +210,12 @@ _V26 = [
     "UPDATE persistent_schedule_rules SET active = 0 WHERE active = 1",
 ]
 
-MIGRATIONS: list[tuple[int, list[str]]] = [(1, _V1), (2, _V2), (3, _V3), (4, _V4), (5, _V5), (6, _V6), (7, _V7), (8, _V8), (9, _V9), (10, _V10), (11, _V11), (12, _V12), (13, _V13), (14, _V14), (15, _V15), (16, _V16), (17, _V17), (18, _V18), (19, _V19), (20, _V20), (21, _V21), (22, _V22), (23, _V23), (24, _V24), (25, _V25), (26, _V26)]
+# Согласие на обработку данных (152-ФЗ): когда и какую версию текста человек принял.
+# Только добавление колонок — старый код их просто не замечает.
+_V27 = ["ALTER TABLE users ADD COLUMN consent_at BIGINT NOT NULL DEFAULT 0",
+        "ALTER TABLE users ADD COLUMN consent_ver TEXT NOT NULL DEFAULT ''"]
+
+MIGRATIONS: list[tuple[int, list[str]]] = [(1, _V1), (2, _V2), (3, _V3), (4, _V4), (5, _V5), (6, _V6), (7, _V7), (8, _V8), (9, _V9), (10, _V10), (11, _V11), (12, _V12), (13, _V13), (14, _V14), (15, _V15), (16, _V16), (17, _V17), (18, _V18), (19, _V19), (20, _V20), (21, _V21), (22, _V22), (23, _V23), (24, _V24), (25, _V25), (26, _V26), (27, _V27)]
 
 
 async def migrate(db: Database) -> int:

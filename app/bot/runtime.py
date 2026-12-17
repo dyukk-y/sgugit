@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from app.bot import router
+from app.bot import consent, router
 from app.bot.core import Ctx, Out
 from app.config import Settings
 from app.db.repo import Repo
@@ -28,6 +28,11 @@ async def process(repo: Repo, cfg: Settings, uid: int, username: str | None, nam
     ctx = Ctx(repo, cfg, user, now=now, bot_username=bot_username)
     ctx.services = services or {}
     out: Out | None
+    if callback is not None and callback.startswith("cs:"):
+        return await consent.on_cb(ctx, callback.split(":")[1:])
+    if consent.needed(ctx):
+        # До согласия ничего не обрабатываем; состояние диалога не трогаем.
+        return Out(screen=consent.screen())
     if command is not None:
         out = await router.handle_command(ctx, command, args)
     elif callback is not None:

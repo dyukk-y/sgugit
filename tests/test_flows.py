@@ -54,6 +54,8 @@ class Sim:
         self.db = Database("sqlite:///:memory:"); await self.db.connect(); await migrate(self.db)
         self.repo = Repo(self.db); await self.repo.load_settings()
         await self.repo.set_setting("fio_auto_delay_min", "0")  # в тестах «пауза» автопроверки отсутствует
+        # Экран согласия проверяется отдельно (test_consent); здесь он мешал бы каждому сценарию.
+        await self.repo.set_setting("consent_required", "0")
         async def fetch(): return lessons()
         self.sync = SyncService(self.repo, fetch)
         await self.sync.run_once()
