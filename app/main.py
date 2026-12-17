@@ -21,7 +21,7 @@ from aiogram.exceptions import TelegramAPIError
 from aiogram.types import BotCommand, BotCommandScopeAllGroupChats, BotCommandScopeAllPrivateChats, ChatAdministratorRights, ErrorEvent
 
 from app import timeutil as tu
-from app.bot import background, tg
+from app.bot import background, tg, ui_flags
 from app.config import load_settings
 from app.db.core import Database
 from app.db.repo import Repo
@@ -127,7 +127,7 @@ async def main() -> None:
     await migrate(db)
     repo = Repo(db)
     await repo.load_settings()
-    tg.NEW_TG_FEATURES = repo.flag("ui_tg_features")
+    ui_flags.apply(repo)
     bot = Bot(token=cfg.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     me = await bot.get_me()
     try:

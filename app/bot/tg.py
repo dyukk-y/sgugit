@@ -936,7 +936,7 @@ def _inline_pretty_schedule(text: str) -> str:
     lines = text.splitlines()
     out: list[str] = ["📚 <b>РАСПИСАНИЕ</b>"]
     i = 0
-    lesson_head = re.compile(r"^(?:<s>)?<b>(\d{2})</b> ·\s*(.+?)–(.+?)(?:</s>)?$")
+    lesson_head = re.compile(r"^(?:<s>)?<b>(\d{1,2})(?: пара)?</b> ·\s*(.+?)–(.+?)(?:</s>)?$")
     section_starts = ("🏛 ", "🚪 ", "🧑‍🏫 ", "▶️ ", "⏭ ", "⏭️ ", "📅 ")
     while i < len(lines):
         line = lines[i].strip()
@@ -944,7 +944,7 @@ def _inline_pretty_schedule(text: str) -> str:
         if match:
             number, start_time, end_time = match.groups()
             cancelled = line.startswith("<s>")
-            card = [f"⏰ <b>{fm.esc(start_time)}–{fm.esc(end_time)}</b>  ·  <b>ПАРА {number}</b>"]
+            card = [f"⏰ <b>{fm.esc(start_time)}–{fm.esc(end_time)}</b>  ·  <b>ПАРА {int(number):02d}</b>"]
             i += 1
             detail: list[str] = []
             while i < len(lines) and lines[i].strip() and len(detail) < 4:
@@ -963,7 +963,7 @@ def _inline_pretty_schedule(text: str) -> str:
                 for item in detail[1:]:
                     # Аудитория может быть не отдельной строкой, а последним полем
                     # общей строки метаданных (тип · преподаватель · аудитория).
-                    item = re.sub(r"📍 (?!<b>)(.+?)(?=  ·  |$)", r"📍 <b>\1</b>", item)
+                    item = re.sub(r"📍 (?!<b>)(.+?)(?= +· +|$)", r"📍 <b>\1</b>", item)
                     card.append(item)
             if cancelled:
                 card.append("❌ <b>ЗАНЯТИЕ ОТМЕНЕНО</b>")

@@ -9,7 +9,8 @@ from __future__ import annotations
 import re
 
 
-_LESSON_HEAD = re.compile(r"^(?:<s>)?<b>\d{2}</b>")
+# «<b>03</b> · 14:00–15:35» (прежний вид) или «<b>3 пара</b> · 14:00–15:35» (новый)
+_LESSON_HEAD = re.compile(r"^(?:<s>)?<b>\d{1,2}(?: пара)?</b>")
 
 
 def _lesson_card(lines: list[str]) -> str:
@@ -46,15 +47,22 @@ def schedule_rich_html(text: str) -> str:
         nonlocal day_open, current_day_lines
         if not day_open:
             return
-        rendered = _render_day_lines(current_day_lines)
-        # В недельном расписании показываем все дни раскрытыми,
-        # чтобы карточки занятий сразу были видны без дополнительных нажатий.
-        opened = " open"
-        blocks.append(f"<details{opened}><summary>{current_day_title}</summary>{rendered}</details>")
+        has_content = any(line for line in current_day_lines)
+        if current_day_past and not has_content:
+            blocks.append(f"<p>☑️ {current_day_title}</p>")
+        elif current_day_past:
+            # Прошедший день сворачиваем — он уже не нужен, но заглянуть можно.
+            rendered = _render_day_lines(current_day_lines)
+            blocks.append(f"<details><summary>☑️ {current_day_title}</summary>{rendered}</details>")
+        else:
+            rendered = _render_day_lines(current_day_lines)
+            # Остальные дни раскрыты, чтобы карточки занятий были видны сразу.
+            blocks.append(f"<details open><summary>{current_day_title}</summary>{rendered}</details>")
         day_open = False
         current_day_lines = []
 
     current_day_title = ""
+    current_day_past = False
 
     for index, line in enumerate(lines):
         if not line:
@@ -71,12 +79,13 @@ def schedule_rich_html(text: str) -> str:
             blocks.append(f"<p><b>{line[3:end]}</b>{line[end + 4:]}</p>")
             continue
 
-        if line.startswith("📅 <b>") and "</b>" in line:
+        if line.startswith(("📅 <b>", "☑️ <b>")) and "</b>" in line:
             flush_loose()
             flush_day()
             start = line.find("<b>") + 3
             end = line.find("</b>", start)
             current_day_title = line[start:end] + line[end + 4:]
+            current_day_past = line.startswith("☑️")
             day_open = True
             continue
 
@@ -120,7 +129,7 @@ def _render_day_lines(lines: list[str]) -> str:
 
         if line.startswith(("▶️", "⏭")):
             rendered.append(f"<blockquote>{line}</blockquote>")
-        elif line.startswith("🕐"):
+        elif line.startswith(("🕐", "☕")):
             rendered.append(f"<p><i>{line}</i></p>")
         elif line.startswith("<i>") and line.endswith("</i>"):
             rendered.append(f"<footer>{line}</footer>")

@@ -268,7 +268,7 @@ class T(unittest.TestCase):
             out = await s.do(100, text="какая следующая пара?")
             self.assertTrue(out.screen.rich)
             self.assertIn("История", out.screen.text)
-            self.assertIn("<b>03</b>", out.screen.text)
+            self.assertIn("<b>3 пара</b>", out.screen.text)
             await s.db.close()
         run(go())
 

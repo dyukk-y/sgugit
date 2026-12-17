@@ -30,10 +30,26 @@ def _kind_icon(kind: str) -> str:
     return "📚"
 
 
+# Новый вид расписания («3 пара · 14:00–15:35», «идёт сейчас», свёрнутые прошедшие дни).
+# Переключается в админке (ui_new_schedule); при выключенном всё выглядит как раньше.
+NEW_LOOK = True
+
+
+def _sep() -> str:
+    return " · " if NEW_LOOK else "  ·  "
+
+
+def lesson_head(l: dict) -> str:
+    number = int(l.get("num") or 0)
+    times = f"{esc(l.get('start_t', '??:??'))}–{esc(l.get('end_t', '??:??'))}"
+    if NEW_LOOK and number > 0:
+        return f"<b>{number} пара</b> · {times}"
+    return f"<b>{number:02d}</b> ·  {times}"
+
+
 def _lesson_compact_lines(l: dict) -> list[str]:
     """Consistent compact lesson card used in day, week and next-lesson views."""
-    number = int(l.get("num") or 0)
-    head = f"<b>{number:02d}</b> ·  {esc(l.get('start_t', '??:??'))}–{esc(l.get('end_t', '??:??'))}"
+    head = lesson_head(l)
     subject = f"📘 {esc(l.get('subject') or 'Название предмета не указано')}"
     kind = (l.get("kind") or "").strip()
     details = [f"{_kind_icon(kind)} {esc(kind.lower() if kind else 'тип занятия не указан')}"]
@@ -45,7 +61,7 @@ def _lesson_compact_lines(l: dict) -> list[str]:
         details.append(f"👥 подгруппа {esc(str(l['subgroup']))}")
     if l.get("cancelled"):
         head, subject = f"<s>{head}</s>", f"<s>{subject}</s>"
-    lines = [head, subject, "  ·  ".join(details)]
+    lines = [head, subject, _sep().join(details)]
     if l.get("cancelled"):
         lines.append(f"❌ <b>Занятие отменено</b> · по информации от {esc(l.get('change_author') or 'студента')}")
     elif l.get("student_added"):
@@ -82,7 +98,10 @@ def day_text(d: date, lessons: list[dict], parity: str | None = None, hw_counts:
     if group_name:
         head.append(f"Группа {esc(group_name)}")
     if not lessons:
-        body = ["", "Занятий нет 🎉" if d.weekday() < 6 else "Выходной 🎉"]
+        if NEW_LOOK:
+            body = ["", "Пар нет — можно выдохнуть 🙂" if d.weekday() < 6 else "Выходной 🎉"]
+        else:
+            body = ["", "Занятий нет 🎉" if d.weekday() < 6 else "Выходной 🎉"]
     else:
         body = [""]
         prev_end: str | None = None
@@ -90,7 +109,7 @@ def day_text(d: date, lessons: list[dict], parity: str | None = None, hw_counts:
             if prev_end is not None:
                 gap = _gap_minutes(prev_end, l["start_t"])
                 if gap >= 60:
-                    body.append(f"🕐 окно {tu.fmt_duration(gap)}")
+                    body.append(f"☕ окно {tu.fmt_duration(gap)}" if NEW_LOOK else f"🕐 окно {tu.fmt_duration(gap)}")
             body.append(lesson_block(l, hw_counts.get(l["subject"], 0)))
             prev_end = l["end_t"]
     out = "\n".join(head + body)
@@ -99,7 +118,8 @@ def day_text(d: date, lessons: list[dict], parity: str | None = None, hw_counts:
     return out[:MAX_LEN]
 
 
-def week_text(monday: date, lessons: list[dict], parity: str | None = None, group_name: str | None = None) -> str:
+def week_text(monday: date, lessons: list[dict], parity: str | None = None, group_name: str | None = None,
+              today: date | None = None) -> str:
     sunday = monday + timedelta(days=6)
     title = f"<b>Неделя {tu.fmt_dm(monday)}–{tu.fmt_dm(sunday)}</b>"
     if parity:
@@ -117,7 +137,13 @@ def week_text(monday: date, lessons: list[dict], parity: str | None = None, grou
         if not ls and i >= 5:
             continue
         parts.append("")
-        parts.append(f"📅 <b>{tu.DAYS_FULL[i]}, {tu.fmt_dm(d)}</b>" + ("" if ls else " — занятий нет 🎉"))
+        if NEW_LOOK and today is not None:
+            # Прошедшие дни сворачиваются (rich_schedule смотрит на ☑️), сегодняшний подписан.
+            mark = "☑️" if d < today else "📅"
+            tail = " · сегодня" if d == today else ""
+            parts.append(f"{mark} <b>{tu.DAYS_FULL[i]}, {tu.fmt_dm(d)}</b>{tail}" + ("" if ls else " — пар нет"))
+        else:
+            parts.append(f"📅 <b>{tu.DAYS_FULL[i]}, {tu.fmt_dm(d)}</b>" + ("" if ls else " — занятий нет 🎉"))
         for l in ls:
             any_lessons = True
             # Same compact layout as the daily schedule: number/time, subject, type/teacher/room.
@@ -131,6 +157,18 @@ def week_text(monday: date, lessons: list[dict], parity: str | None = None, grou
 def short_lesson(l: dict) -> str:
     """The same three-line visual style for next-lesson and compact views."""
     return "\n".join(_lesson_compact_lines(l))
+
+
+def updated_word(ts: int, now: datetime) -> str:
+    """«обновлено сегодня в 14:20» — подпись внизу расписания."""
+    at = datetime.fromtimestamp(ts, now.tzinfo or tu.tz())
+    days = (now.date() - at.date()).days
+    day = {0: "сегодня", 1: "вчера"}.get(days, tu.fmt_dm(at.date()))
+    return f"обновлено {day} в {at:%H:%M}"
+
+
+def left_word(minutes: int) -> str:
+    return f"ещё {tu.fmt_duration(max(1, minutes))}"
 
 
 def when_word(d: date, today: date) -> str:

@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta
 
 from app import timeutil as tu
 from app.bot import logic_find
-from app.bot.core import Btn, Ctx, Kb, Out, Screen, b, home_btn
+from app.bot.core import Btn, Ctx, Kb, Out, Screen, b, home_btn, label_btn
 from app.services import format as fm
 from app.services.nlu import Intent
 
@@ -67,6 +67,16 @@ def _sfx(other: int | None) -> str:
 
 def _schedule_status_line(lessons: list[dict], now) -> str | None:
     current, upcoming = fm.now_status(lessons, now)
+    if fm.NEW_LOOK:
+        minute = now.hour * 60 + now.minute
+        if current:
+            left = (tu.hhmm_to_min(current["end_t"]) or minute) - minute
+            return f"▶️ идёт сейчас: <b>{fm.esc(current['subject'])}</b> · {fm.left_word(left)}"
+        if upcoming:
+            wait = (tu.hhmm_to_min(upcoming["start_t"]) or minute) - minute
+            return (f"⏭ дальше: <b>{fm.esc(upcoming['subject'])}</b> в {upcoming['start_t']}"
+                    f" · через {tu.fmt_duration(max(1, wait))}")
+        return None
     if current:
         return f"▶️ Сейчас идёт: <b>{fm.esc(current['subject'])}</b> · до {current['end_t']}"
     if upcoming:
@@ -85,11 +95,24 @@ def _freshness(ctx: Ctx) -> str | None:
             return "⚠️ Не удалось получить расписание с сайта вуза; подтверждённой свежести данных нет. Проверьте позже."
         return None
     age_h = (tu.now_ts() - last) / 3600
+    if fm.NEW_LOOK and not fails and age_h <= 6:
+        # Свежие данные тоже подписываем: видно, что бот не показывает старьё.
+        return fm.updated_word(last, ctx.now)
     if fails >= 1 or age_h > 6:
         when = datetime.fromtimestamp(last, tu.tz()).strftime("%d.%m %H:%M")
         age = max(0, int(age_h))
         return f"⚠️ Данные обновлены {when} (примерно {age} ч. назад). Сайт вуза сейчас недоступен или не обновляется; показано сохранённое расписание."
     return None
+
+
+def day_label(d: date) -> str:
+    """«Пн 13» — подпись на кнопках листания дней."""
+    return f"{tu.DAYS_SHORT[d.weekday()]} {d.day}"
+
+
+def _mark(selected: bool, text: str, data: str) -> Btn:
+    # «✓ Сегодня» — видно, какой день открыт; нажатие всё равно работает (обновит экран)
+    return Btn(f"✓ {text}" if selected else text, data)
 
 
 def _resolve_day(token: str, today: date) -> date:
@@ -124,15 +147,26 @@ async def day_screen(ctx: Ctx, token: str = "today", other: int | None = None) -
             lines.insert(2 if not own else 1, status)
             text = "\n".join(lines)
     sfx = _sfx(other)
-    prev_d, next_d = tu.iso(d - timedelta(days=1)), tu.iso(d + timedelta(days=1))
-    kb: Kb = [
-        [Btn("◀", f"s:d:{prev_d}{sfx}"), Btn("📆 Дата", f"s:c:{d.year}-{d.month:02d}{sfx}"),
-         Btn("▶", f"s:d:{next_d}{sfx}")],
-        [Btn("Сегодня", f"s:d:today{sfx}"), Btn("Завтра", f"s:d:tom{sfx}"), Btn("Неделя", f"s:w:{tu.iso(tu.monday_of(d))}{sfx}")],
-    ]
+    prev_day, next_day = d - timedelta(days=1), d + timedelta(days=1)
+    prev_d, next_d = tu.iso(prev_day), tu.iso(next_day)
+    if fm.NEW_LOOK:
+        kb: Kb = [
+            [Btn(f"‹ {day_label(prev_day)}", f"s:d:{prev_d}{sfx}"), Btn("📆", f"s:c:{d.year}-{d.month:02d}{sfx}"),
+             Btn(f"{day_label(next_day)} ›", f"s:d:{next_d}{sfx}")],
+            [_mark(d == ctx.today, "Сегодня", f"s:d:today{sfx}"),
+             _mark(d == ctx.today + timedelta(days=1), "Завтра", f"s:d:tom{sfx}"),
+             Btn("Неделя", f"s:w:{tu.iso(tu.monday_of(d))}{sfx}")],
+        ]
+    else:
+        kb = [
+            [Btn("◀", f"s:d:{prev_d}{sfx}"), Btn("📆 Дата", f"s:c:{d.year}-{d.month:02d}{sfx}"),
+             Btn("▶", f"s:d:{next_d}{sfx}")],
+            [Btn("Сегодня", f"s:d:today{sfx}"), Btn("Завтра", f"s:d:tom{sfx}"), Btn("Неделя", f"s:w:{tu.iso(tu.monday_of(d))}{sfx}")],
+        ]
     if own:
         row: list[Btn] = [Btn("⏭ Следующая", "s:n")]
-        if ctx.verified:
+        # Задание к дню без пар добавлять некуда — кнопку в такие дни не показываем.
+        if ctx.verified and (lessons or not fm.NEW_LOOK):
             row.append(Btn("📝 Добавить задание", f"h:add:{tu.iso(d)}"))
         kb.append(row)
         if hw:
@@ -163,7 +197,7 @@ async def week_screen(ctx: Ctx, token: str = "cur", other: int | None = None) ->
     sub = ctx.user.get("subgroup") if own else None
     await _ensure_group_schedule(ctx, gid)
     lessons = await ctx.repo.lessons_range(gid, tu.iso(monday), tu.iso(monday + timedelta(days=6)), sub)
-    text = fm.week_text(monday, lessons, ctx.parity(monday), group["name"] if not own else None)
+    text = fm.week_text(monday, lessons, ctx.parity(monday), group["name"] if not own else None, ctx.today)
     if monday <= ctx.today <= monday + timedelta(days=6):
         today_lessons = [lesson for lesson in lessons if lesson["day"] == tu.iso(ctx.today)]
         status = _schedule_status_line(today_lessons, ctx.now)
@@ -176,12 +210,21 @@ async def week_screen(ctx: Ctx, token: str = "cur", other: int | None = None) ->
         text += f"\n\n<i>{fm.esc(fresh)}</i>"
     sfx = _sfx(other)
     days_row = [Btn(tu.DAYS_SHORT[i], f"s:d:{tu.iso(monday + timedelta(days=i))}{sfx}") for i in range(6)]
-    kb: Kb = [
-        [Btn("◀ Неделя", f"s:w:{tu.iso(monday - timedelta(days=7))}{sfx}"),
-         Btn("Неделя ▶", f"s:w:{tu.iso(monday + timedelta(days=7))}{sfx}")],
-        days_row,
-        [Btn("Сегодня", f"s:d:today{sfx}"), home_btn()],
-    ]
+    if fm.NEW_LOOK:
+        prev_w, next_w = monday - timedelta(days=7), monday + timedelta(days=7)
+        kb: Kb = [
+            [Btn(f"‹ {tu.fmt_dm(prev_w)}", f"s:w:{tu.iso(prev_w)}{sfx}"),
+             Btn(f"{tu.fmt_dm(next_w)} ›", f"s:w:{tu.iso(next_w)}{sfx}")],
+            days_row,
+            [Btn("Сегодня", f"s:d:today{sfx}"), home_btn()],
+        ]
+    else:
+        kb = [
+            [Btn("◀ Неделя", f"s:w:{tu.iso(monday - timedelta(days=7))}{sfx}"),
+             Btn("Неделя ▶", f"s:w:{tu.iso(monday + timedelta(days=7))}{sfx}")],
+            days_row,
+            [Btn("Сегодня", f"s:d:today{sfx}"), home_btn()],
+        ]
     return Screen(text, kb, rich=True)
 
 
@@ -200,10 +243,10 @@ async def calendar_screen(ctx: Ctx, ym: str, other: int | None = None) -> Screen
     prev_m = (first - timedelta(days=1)).replace(day=1)
     next_m = (first + timedelta(days=last_day)).replace(day=1)
     kb: Kb = [[Btn("◀", f"s:c:{prev_m.year}-{prev_m.month:02d}{sfx}"),
-               Btn(f"{tu.MONTHS_NOM[first.month - 1]} {first.year}", "noop"),
+               label_btn(f"{tu.MONTHS_NOM[first.month - 1]} {first.year}"),
                Btn("▶", f"s:c:{next_m.year}-{next_m.month:02d}{sfx}")],
-              [Btn(x, "noop") for x in tu.DAYS_SHORT]]
-    row: list[Btn] = [Btn(" ", "noop")] * first.weekday()
+              [label_btn(x) for x in tu.DAYS_SHORT]]
+    row: list[Btn] = [label_btn(" ")] * first.weekday()
     for dnum in range(1, last_day + 1):
         d = first.replace(day=dnum)
         iso_d = tu.iso(d)
@@ -215,7 +258,7 @@ async def calendar_screen(ctx: Ctx, ym: str, other: int | None = None) -> Screen
             kb.append(row)
             row = []
     if row:
-        row += [Btn(" ", "noop")] * (7 - len(row))
+        row += [label_btn(" ")] * (7 - len(row))
         kb.append(row)
     kb.append([Btn("Сегодня", f"s:d:today{sfx}"), home_btn()])
     return Screen("<b>Выберите дату</b>\n• — в этот день есть занятия", kb)
