@@ -139,6 +139,14 @@ class Ctx:
         return self.role == "super"
 
     @property
+    def can_rate(self) -> bool:
+        """Раздел оценок преподавателей. Пока он не открыт для всех (rating_public),
+        о нём знает только главный админ: у остальных нет ни кнопки, ни упоминаний."""
+        if not self.repo.flag("rating_enabled"):
+            return False
+        return self.is_super or self.repo.flag("rating_public")
+
+    @property
     def is_head(self) -> bool:
         """Совместимость со старыми обработчиками роли старосты.
 

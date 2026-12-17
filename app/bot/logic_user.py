@@ -89,21 +89,41 @@ async def main_menu(ctx: Ctx, show_intro: bool = False) -> Screen:
 
     sponsor = Btn(ctx.repo.setting("sponsor_button_title") or "💎 Спонсор",
                   url=ctx.repo.setting("sponsor_button_url") or "https://t.me/theyasha_bot?start=ref_6702947726")
-    rows: Kb = [
-        *([[Btn("👤 Личный кабинет", web_app_url=ctx.cfg.mini_app_url)]] if ctx.cfg.mini_app_url else []),
+    add_url = f"https://t.me/{ctx.bot_username}?startgroup&admin=pin_messages+delete_messages"
+    cabinet = [[Btn("👤 Личный кабинет", web_app_url=ctx.cfg.mini_app_url)]] if ctx.cfg.mini_app_url else []
+    if ctx.repo.flag("ui_new_menu"):
+        # Компактное меню: парные кнопки, не больше шести рядов, расписание — первым и синим.
+        rows: Kb = [
+            *cabinet,
+            [Btn("📅 Расписание", "s:d:today", style="primary"), Btn("📝 Задания", "h:l:0")],
+            [Btn("👥 Другая группа", "me:other"), Btn("🔎 Преподаватель", "me:findt")],
+            [Btn("🔔 Уведомления", "me:ntf"), Btn("⚙️ Настройки", "me:menu")],
+        ]
+        extra = []
+        if ctx.can_rate:
+            extra.append(Btn("⭐ Оценки", "t:l:m:0"))
+        if show_add_group:
+            extra.append(Btn("➕ В чат", url=add_url))
+        if extra:
+            rows.append(extra)
+        rows.append([sponsor])
+        return Screen("\n".join(lines), rows, rich=True)
+    rows = [
+        *cabinet,
         [Btn("📅 Расписание", "s:d:today")],
         [Btn("📝 Задания", "h:l:0"), Btn("🔔 Уведомления", "me:ntf")],
         [Btn("👥 Другая группа", "me:other")],
         [Btn("🔎 Найти преподавателя", "me:findt")],
     ]
-    if ctx.repo.flag("rating_enabled"):
+    if ctx.can_rate:
         rows.append([Btn("⭐ Оценить преподавателя", "t:l:m:0")])
     if show_add_group:
-        rows.append([Btn("➕ Добавить в группу", url=f"https://t.me/{ctx.bot_username}?startgroup&admin=pin_messages+delete_messages")])
+        rows.append([Btn("➕ Добавить в группу", url=add_url)])
     rows.append([Btn("⚙️ Настройки", "me:menu"), sponsor])
     return Screen("\n".join(lines), rows, rich=True)
 
 async def start(ctx: Ctx) -> Out:
+    first_visit = not ctx.user.get("private_started")
     await ctx.repo.update_user(ctx.uid, private_started=1)
     if ctx.role == "teacher" and ctx.user.get("_teacher_registered"):
         return Out(screen=await logic_teacher.menu(ctx), clear_state=True)
@@ -112,12 +132,20 @@ async def start(ctx: Ctx) -> Out:
         ctx.user["role"] = "student"
     ctx.user["private_started"] = 1
     if ctx.user.get("group_id"):
-        return Out(screen=await main_menu(ctx, show_intro=True), clear_state=True)
+        # Приветствие — только при первом знакомстве; дальше /start сразу открывает рабочее меню.
+        intro = first_visit or not ctx.repo.flag("ui_new_menu")
+        return Out(screen=await main_menu(ctx, show_intro=intro), clear_state=True)
     welcome_rows: Kb = []
     if await _show_add_group_button(ctx):
         welcome_rows.append([Btn("➕ В чат", url=f"https://t.me/{ctx.bot_username}?startgroup&admin=pin_messages+delete_messages")])
     welcome = Screen(ctx.repo.setting("welcome_text") or WELCOME, welcome_rows)
     return Out(screen=welcome, state="reg:group", state_data={})
+
+
+def _confirm_group_screen(group: dict) -> Screen:
+    # «Нет, другая» — чтобы опечатка в номере не превращалась в тупик
+    return Screen("Ваша группа?", [[Btn(f"✅ Да, {group['name']}", f"r:g:{group['id']}", style="success"),
+                                    Btn("Нет, другая", "r:again")]])
 
 
 def _group_pick_screen(groups: list[dict], text_note: str = "") -> Screen:
@@ -136,6 +164,9 @@ async def on_cb_register(ctx: Ctx, parts: list[str]) -> Out:
     act = parts[0] if parts else ""
     if act in ("redo", "ok") and not ctx.user.get("group_id"):
         return await start(ctx)
+    if act == "again":
+        return Out(screen=Screen("Напишите номер группы ещё раз, например <code>ИС-11</code> или <code>МД-22.1</code>."),
+                   state="reg:group", state_data={})
     if act == "g" and len(parts) > 1 and parts[1].isdigit():
         g = await ctx.repo.get_group(int(parts[1]))
         if not g:
@@ -156,13 +187,14 @@ async def on_cb_register(ctx: Ctx, parts: list[str]) -> Out:
         note = "дубликат в группе" if dup else (data.get("reasons") or "")
         await ctx.repo.audit(ctx.uid, "register", f"{status}:{verdict}" + (f":{note}" if note else ""))
         menu = await main_menu(ctx)
+        opens = "задания и оценки преподавателей" if ctx.can_rate else "задания"
         if data.get("confident") and not dup:
             delay = ctx.repo.int_setting("fio_auto_delay_min")
             menu.text = (f"Готово! Расписание уже доступно. ФИО проходит автоматическую проверку — обычно до {delay} мин. "
-                         "После подтверждения откроются задания и оценки преподавателей.\n\n") + menu.text
+                         f"После подтверждения откроются {opens}.\n\n") + menu.text
         else:
             menu.text = ("Готово! Расписание уже доступно. ФИО отправлено на проверку администратору — "
-                         "после подтверждения откроются задания и оценки преподавателей.\n\n") + menu.text
+                         f"после подтверждения откроются {opens}.\n\n") + menu.text
         return Out(screen=menu, clear_state=True)
     return Out(toast="Неизвестное действие")
 
@@ -209,8 +241,7 @@ async def on_text_register(ctx: Ctx, state: str, data: dict, text: str) -> Out:
                     groups = [g for g in all_groups if norm_group(g.get("name", "")) == alias_key or g.get("norm") == alias_key]
                 total = await ctx.repo.count("groups")
                 if len(groups) == 1:
-                    kb = [[Btn(f"✅ Да, {groups[0]['name']}", f"r:g:{groups[0]['id']}")]]
-                    return Out(screen=Screen("Ваша группа?", kb), state="reg:group", state_data=data)
+                    return Out(screen=_confirm_group_screen(groups[0]), state="reg:group", state_data=data)
                 if len(groups) > 1:
                     return Out(screen=_group_pick_screen(groups), state="reg:group", state_data=data)
             if total == 0:
@@ -230,8 +261,7 @@ async def on_text_register(ctx: Ctx, state: str, data: dict, text: str) -> Out:
             return Out(screen=Screen(f"Группа <code>{fm.esc(canonical)}</code> не найдена. Проверьте номер группы."),
                        state="reg:group", state_data=data)
         if len(groups) == 1:
-            kb = [[Btn(f"✅ Да, {groups[0]['name']}", f"r:g:{groups[0]['id']}")]]
-            return Out(screen=Screen("Ваша группа?", kb), state="reg:group", state_data=data)
+            return Out(screen=_confirm_group_screen(groups[0]), state="reg:group", state_data=data)
         return Out(screen=_group_pick_screen(groups), state="reg:group", state_data=data)
     if state == "reg:fio":
         tries = _FIO_TRIES.setdefault(ctx.uid, [0, 0.0])
@@ -290,7 +320,7 @@ async def profile_screen(ctx: Ctx) -> Screen:
              f"🪪 <b>ФИО:</b> {fm.esc(ctx.user.get('fio') or '—')} · {_status_text(ctx)}",
              f"🧩 <b>Подгруппа:</b> {sub if sub else 'все'}",
              f"🎭 <b>Роль:</b> {role}",
-             ("\nФИО необязательно для расписания. " + ("Подтверждённое ФИО нужно для заданий и оценок преподавателей." if ctx.repo.flag("rating_enabled") else "Подтверждённое ФИО нужно для раздела заданий.")) if not ctx.is_admin else ""]
+             ("\nФИО необязательно для расписания. " + ("Подтверждённое ФИО нужно для заданий и оценок преподавателей." if ctx.can_rate else "Подтверждённое ФИО нужно для раздела заданий.")) if not ctx.is_admin else ""]
     kb: Kb = [
         [Btn("🎓 Моя сессия", "me:session")],
         [Btn("✏️ Изменить ФИО", "me:fio")],
@@ -547,7 +577,7 @@ async def on_cb_me(ctx: Ctx, parts: list[str]) -> Out:
     if act == "help":
         if ctx.role == "teacher":
             return Out(screen=await logic_teacher.on_cb(ctx, ["help"]))
-        help_text = (ls.HELP_TEXT + "\n\n"
+        help_text = (ls.help_text(ctx) + "\n\n"
                      "<b>Режим преподавателя</b>\n"
                      "Если вы преподаватель, откройте режим преподавателя по кнопке ниже. "
                      "Если случайно выбрали не тот режим, здесь же можно переключиться обратно. "

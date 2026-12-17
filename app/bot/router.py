@@ -318,7 +318,7 @@ async def handle_command(ctx: Ctx, name: str, args: str = "") -> Out | None:
     if name == "hw":
         return Out(screen=await logic_hw.list_screen(ctx, 0), clear_state=True)
     if name == "help":
-        return Out(screen=Screen(ls.HELP_TEXT, [[home_btn()]]))
+        return Out(screen=Screen(ls.help_text(ctx), [[home_btn()]]))
     return None
 
 

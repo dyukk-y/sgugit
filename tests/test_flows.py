@@ -148,6 +148,7 @@ class T(unittest.TestCase):
             self.assertNotIn("r:redo", datas(out))
             self.assertIn("s:d:today", datas(out))
             self.assertNotIn("p:register", datas(out))
+            await s.repo.set_setting("rating_public", "1")  # оценки по умолчанию скрыты — открываем, как сделал бы админ
             out = await s.do(100, callback="t:l:m:0")
             self.assertIn("ФИО", texts(out))
             out = await s.do(100, callback="me:help")
@@ -289,6 +290,8 @@ class T(unittest.TestCase):
     def test_main_menu_shows_next_lesson_and_homework_filters(self):
         async def go():
             s = await Sim().setup()
+            # Прежнее меню (выключатель ui_new_menu) — проверяем, что к нему можно вернуться.
+            await s.repo.set_setting("ui_new_menu", "0"); await s.repo.set_setting("rating_public", "1")
             await s.register(202)
             out = await s.do(202, command="start")
             self.assertNotIn("s:n", datas(out))
@@ -381,6 +384,7 @@ class T(unittest.TestCase):
     def test_teachers_rating(self):
         async def go():
             s = await Sim().setup(); await s.register(100); await s.register(101, "Орлова Ольга Игоревна")
+            await s.repo.set_setting("rating_public", "1")
             out = await s.do(100, callback="t:l:m:0"); t = texts(out); self.assertIn("Преподаватели", t)
             tid = int([d for d in datas(out) if d.startswith("t:v:")][0].split(":")[2])
             out = await s.do(100, callback=f"t:v:{tid}:m:0"); self.assertIn(f"t:begin:{tid}:m:0", datas(out))
@@ -496,6 +500,7 @@ class T(unittest.TestCase):
             await s.register(100, "Мамаев Тагирчик")  # две слова с редким именем: на проверку
             u = await s.repo.get_user(100); self.assertEqual(u["fio_status"], "pending")
             out = await s.do(100, callback="h:add:0"); self.assertIn("ФИО", texts(out))  # не подтверждён: нельзя
+            await s.repo.set_setting("rating_public", "1")
             out = await s.do(100, callback="t:l:m:0"); self.assertIn("ФИО", texts(out))
             tid = (await s.repo.search_teachers("Иванов"))[0]["id"]
             out = await s.do(100, callback=f"t:r:{tid}:5:m:0"); self.assertIn("ФИО", texts(out))

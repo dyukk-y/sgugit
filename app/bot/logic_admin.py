@@ -741,7 +741,8 @@ async def on_cb(ctx: Ctx, parts: list[str]) -> Out:
         if arg2 == "ok" and u.get("fio"):
             await repo.update_user(uid, fio_status="verified")
             out = await user_card(ctx, uid)
-            out.notify = [(uid, Screen("✅ Ваше ФИО подтверждено. Теперь доступны задания и оценки преподавателей."))]
+            opens = "задания и оценки преподавателей" if repo.flag("rating_public") and repo.flag("rating_enabled") else "задания"
+            out.notify = [(uid, Screen(f"✅ Ваше ФИО подтверждено. Теперь доступны {opens}."))]
         else:
             await repo.update_user(uid, fio=None, fio_status="none")
             out = await user_card(ctx, uid)

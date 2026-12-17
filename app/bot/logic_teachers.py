@@ -21,8 +21,11 @@ def _plural(n: int) -> str:
 
 
 
-def _disabled() -> Out:
-    return Out(toast="Раздел сейчас недоступен", alert=True)
+def _disabled(ctx: Ctx) -> Out:
+    if ctx.repo.flag("rating_public"):
+        return Out(toast="Раздел сейчас недоступен", alert=True)
+    # Раздел скрыт: по старой кнопке из истории чата не должно быть видно, что он вообще есть.
+    return Out(toast="Кнопка устарела — откройте меню заново", alert=True)
 
 
 async def list_screen(ctx: Ctx, mode: str = "m", page: int = 0) -> Screen:
@@ -138,8 +141,8 @@ async def _rating_step(ctx: Ctx, tid: int, criteria: list[dict], index: int, mod
 
 
 async def on_cb(ctx: Ctx, parts: list[str]) -> Out:
-    if not ctx.repo.flag("rating_enabled"):
-        return _disabled()
+    if not ctx.can_rate:
+        return _disabled(ctx)
     if not ctx.registered:
         return Out(screen=Screen("Сначала выберите группу: нажмите /start.", [[home_btn()]]))
     if not ctx.verified and not ctx.is_admin:
@@ -284,8 +287,8 @@ async def on_cb(ctx: Ctx, parts: list[str]) -> Out:
 
 
 async def on_text(ctx: Ctx, state: str, data: dict, text: str) -> Out:
-    if not ctx.repo.flag("rating_enabled"):
-        return Out(screen=Screen("Раздел сейчас недоступен.", [[home_btn()]]), clear_state=True)
+    if not ctx.can_rate:
+        return Out(screen=Screen("Кнопка устарела — откройте меню заново.", [[home_btn()]]), clear_state=True)
     if state == "t:rating":
         return Out(screen=Screen("Пожалуйста, выберите оценку кнопкой от 1 до 5."), state=state, state_data=data)
     if state == "t:reply":
