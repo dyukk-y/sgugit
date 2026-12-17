@@ -21,7 +21,8 @@ class TeacherSearchNavTests(unittest.TestCase):
             self.assertIn("me:ftc:2026-10", datas(out))
             out = await s.do(100, callback="me:ft:2026-10-15")
             self.assertIn("Физика", texts(out))
-            self.assertIn("✓ Завтра", labels(out))
+            tom = next(b for row in out.screen.kb for b in row if b.text == "Завтра")
+            self.assertEqual(tom.style, "primary")
             await s.db.close()
         run(go())
 

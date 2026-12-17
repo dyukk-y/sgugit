@@ -115,11 +115,13 @@ async def _menu_new(ctx: Ctx, account: dict, active: list[dict]) -> Screen:
             lines.append(f"🌙 Завтра первая в {fm.esc(first['start_t'])} · {_where(first)}")
         else:
             lines.append("🌙 Завтра пар нет.")
+    # Подписи короткие намеренно: тройка — до 8 символов, пара — до 13 (см. tg._mobile_rows).
     rows: Kb = [
-        [Btn("📅 Сегодня", "p:day:today", style="primary"), Btn("Завтра", "p:day:tom"), Btn("Неделя", "p:week:cur")],
+        [Btn("Сегодня", "p:day:today", style="primary"), Btn("Завтра", "p:day:tom"), Btn("Неделя", "p:week:cur")],
         [Btn("⏭ Ближайшая", "p:next"), Btn("👥 Мои группы", "p:groups")],
-        [Btn("🏫 Свободные аудитории", "p:rooms"), Btn("🔄 Изменения", "p:chg")],
-        [Btn("🔎 Коллега", "p:find"), Btn("🔔 Уведомления", "p:notify"), Btn("📥 .ics", "p:ics")],
+        [Btn("🏫 Аудитории", "p:rooms"), Btn("🔄 Изменения", "p:chg")],
+        [Btn("🔎 Коллега", "p:find"), Btn("🔔 Уведомления", "p:notify")],
+        [Btn("📥 В календарь телефона", "p:ics")],
         [Btn("❓ Помощь", "p:help"), Btn("💬 Поддержка", "me:fb")],
     ]
     return Screen("\n".join(lines) + "\n\n<i>Можно спросить словами: «пары завтра», «где следующая», «свободные аудитории».</i>",
@@ -184,8 +186,8 @@ async def day_screen(ctx: Ctx, token: str = "today") -> Screen:
             [Btn(f"‹ {day_label(day - timedelta(days=1))}", f"p:day:{prev_day}"),
              Btn("📆", f"p:cal:{day.year}-{day.month:02d}"),
              Btn(f"{day_label(day + timedelta(days=1))} ›", f"p:day:{next_day}")],
-            [Btn("✓ Сегодня" if day == ctx.today else "Сегодня", "p:day:today"),
-             Btn("✓ Завтра" if day == tom else "Завтра", "p:day:tom"),
+            [Btn("Сегодня", "p:day:today", style="primary" if day == ctx.today else None),
+             Btn("Завтра", "p:day:tom", style="primary" if day == tom else None),
              Btn("Неделя", f"p:week:{tu.iso(tu.monday_of(day))}")],
             nav("p:menu"),
         ]
@@ -391,10 +393,9 @@ async def _free_rooms_new(ctx: Ctx, pair: int | None) -> Screen:
                           ", ".join(fm.esc(r) for r in chunk) + (" …" if len(items) > len(chunk) else "")])
     lines.append("\n<i>По расписанию: внеплановые занятия бот не видит.</i>")
     upcoming = [sl for sl in slots if (tu.hhmm_to_min(sl[2]) or 0) > now_min][:6]
-    kb: Kb = []
-    if upcoming:
-        kb.append([Btn(("✓ " if sl[0] == pair else "") + f"{sl[0]} пара", f"p:rooms:{sl[0]}") for sl in upcoming])
-    kb.append([Btn("✓ Сейчас" if pair is None else "Сейчас", "p:rooms")])
+    picks = [Btn(f"{sl[0]} пара", f"p:rooms:{sl[0]}", style="primary" if sl[0] == pair else None) for sl in upcoming]
+    picks.insert(0, Btn("Сейчас", "p:rooms", style="primary" if pair is None else None))
+    kb: Kb = [picks[i:i + 3] for i in range(0, len(picks), 3)]
     kb.append(nav("p:menu"))
     return Screen("\n".join(lines), kb, rich=True)
 

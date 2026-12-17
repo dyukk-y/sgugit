@@ -49,7 +49,9 @@ class DayScreenTests(unittest.TestCase):
             labels = [b.text for row in out.screen.kb for b in row]
             self.assertIn("‹ Вт 13", labels)
             self.assertIn("Чт 15 ›", labels)
-            self.assertIn("✓ Сегодня", labels)
+            # открытый день подсвечен цветом, без «✓» — так ряд из трёх не разваливается
+            today = next(b for row in out.screen.kb for b in row if b.text == "Сегодня")
+            self.assertEqual(today.style, "primary")
             await s.db.close()
         run(go())
 

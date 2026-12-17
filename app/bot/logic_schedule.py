@@ -111,8 +111,9 @@ def day_label(d: date) -> str:
 
 
 def _mark(selected: bool, text: str, data: str) -> Btn:
-    # «✓ Сегодня» — видно, какой день открыт; нажатие всё равно работает (обновит экран)
-    return Btn(f"✓ {text}" if selected else text, data)
+    # Открытый день подсвечиваем цветом, а не «✓»: с галочкой подпись не влезает
+    # в ряд из трёх кнопок, и раскладка для телефона разбила бы его на три строки.
+    return Btn(text, data, style="primary" if selected else None)
 
 
 def _resolve_day(token: str, today: date) -> date:
@@ -166,7 +167,9 @@ async def day_screen(ctx: Ctx, token: str = "today", other: int | None = None) -
     if own:
         row: list[Btn] = [Btn("⏭ Следующая", "s:n")]
         # Задание к дню без пар добавлять некуда — кнопку в такие дни не показываем.
-        if ctx.verified and (lessons or not fm.NEW_LOOK):
+        if ctx.verified and fm.NEW_LOOK and lessons:
+            row.append(Btn("➕ Задание", f"h:add:{tu.iso(d)}"))
+        elif ctx.verified and not fm.NEW_LOOK:
             row.append(Btn("📝 Добавить задание", f"h:add:{tu.iso(d)}"))
         kb.append(row)
         if hw:

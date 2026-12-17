@@ -240,7 +240,7 @@ async def menu_screen(ctx: Ctx) -> Screen:
 
     pair(Btn("🩺 Состояние", "ad:status"),
          Btn("📊 Статистика", "ad:stats") if ctx.can("stats") else None)
-    pair(Btn("👥 Пользователи", "ad:u") if ctx.can("users") else None,
+    pair(Btn("👥 Люди", "ad:u") if ctx.can("users") else None,
          Btn(f"🛡 ФИО · {pend_fio}", "ad:fq:0") if ctx.can("users") else None)
     pair(Btn("🗓 Расписание", "ad:sch") if ctx.can("schedule") else None,
          Btn("📝 Задания", "ad:hw") if ctx.can("homework") else None)

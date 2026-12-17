@@ -108,6 +108,7 @@ class Screens(unittest.TestCase):
         async def go():
             db, r = await make_repo()
             await r.ensure_user(10); u = await r.get_user(10)
+            await r.set_setting("ui_new_menu", "0")  # старый вид экрана
             ctx = Ctx(r, CFG, u)
             scr = await logic_user.notif_screen(ctx)
             for row in scr.kb:
@@ -115,6 +116,20 @@ class Screens(unittest.TestCase):
             self.assertTrue(any("Изменения в расписании: ВКЛ" in b.text for row in scr.kb for b in row))
             out = await logic_user.on_cb_me(ctx, ["n", "ch", "t"])
             self.assertTrue(any("Изменения в расписании: ВЫКЛ" in b.text for row in out.screen.kb for b in row))
+            await db.close()
+        asyncio.run(go())
+
+    def test_compact_notification_screen(self):
+        async def go():
+            db, r = await make_repo()
+            await r.ensure_user(10); u = await r.get_user(10)
+            ctx = Ctx(r, CFG, u)
+            scr = await logic_user.notif_screen(ctx)
+            self.assertLessEqual(len(scr.kb), 7)
+            times = next(row for row in scr.kb if row[0].data == "me:n:et:1900")
+            self.assertEqual([b.style for b in times if b.text == u["n_evening_time"]], ["primary"])
+            out = await logic_user.on_cb_me(ctx, ["n", "ch", "t"])
+            self.assertTrue(any("Изменения · выкл" in b.text for row in out.screen.kb for b in row))
             await db.close()
         asyncio.run(go())
 

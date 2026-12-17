@@ -93,10 +93,13 @@ async def main_menu(ctx: Ctx, show_intro: bool = False) -> Screen:
     cabinet = [[Btn("👤 Личный кабинет", web_app_url=ctx.cfg.mini_app_url)]] if ctx.cfg.mini_app_url else []
     if ctx.repo.flag("ui_new_menu"):
         # Компактное меню: парные кнопки, не больше шести рядов, расписание — первым и синим.
+        # Подписи подобраны под раскладку для телефона (пара — до 13 символов),
+        # иначе tg._mobile_rows разнёс бы их по отдельным строкам.
         rows: Kb = [
             *cabinet,
             [Btn("📅 Расписание", "s:d:today", style="primary"), Btn("📝 Задания", "h:l:0")],
-            [Btn("👥 Другая группа", "me:other"), Btn("🔎 Преподаватель", "me:findt")],
+            [Btn("👥 Другая группа", "me:other")],
+            [Btn("🔎 Преподаватель", "me:findt")],
             [Btn("🔔 Уведомления", "me:ntf"), Btn("⚙️ Настройки", "me:menu")],
         ]
         extra = []
@@ -104,9 +107,7 @@ async def main_menu(ctx: Ctx, show_intro: bool = False) -> Screen:
             extra.append(Btn("⭐ Оценки", "t:l:m:0"))
         if show_add_group:
             extra.append(Btn("➕ В чат", url=add_url))
-        if extra:
-            rows.append(extra)
-        rows.append([sponsor])
+        rows.append(extra + [sponsor])
         return Screen("\n".join(lines), rows, rich=True)
     rows = [
         *cabinet,
@@ -534,6 +535,8 @@ async def notif_screen(ctx: Ctx) -> Screen:
         lines.append("\nСейчас ничего не приходит. Отдельные настройки сохранены и заработают после включения.")
     elif not ctx.repo.flag("notify_changes") and ch:
         lines.append("\nℹ️ Рассылку изменений временно отключила администрация.")
+    if ctx.repo.flag("ui_new_menu"):
+        return Screen("\n".join(lines), _notif_kb_compact(u, enabled, ev, ch, before))
     kb: Kb = [
         [Btn(f"🔔 Все уведомления: {_onoff(enabled)}", "me:n:all:t")],
         [Btn(f"🌙 Вечерняя сводка: {_onoff(ev)}", "me:n:ev:t")],
@@ -549,6 +552,39 @@ async def notif_screen(ctx: Ctx) -> Screen:
     return Screen("\n".join(lines), kb)
 
 
+_EVENING_TIMES = ("19:00", "20:00", "21:00", "22:00")
+_BEFORE_MINUTES = (0, 15, 30, 60)
+
+
+def _notif_kb_compact(u: dict, enabled: bool, ev: bool, ch: bool, before: int) -> Kb:
+    """Тот же экран в 7 рядов вместо 11. Выбранное время подсвечено цветом —
+    подписи по 4–6 символов, поэтому ряды не разваливаются на телефоне."""
+    def pick(on: bool) -> str | None:
+        return "primary" if on else None
+
+    def state(on: bool) -> str:
+        return "вкл ✅" if on else "выкл ⬜"
+
+    cur = u["n_evening_time"]
+    times = [Btn(t, f"me:n:et:{t.replace(':', '')}", style=pick(cur == t)) for t in _EVENING_TIMES]
+    # своё время показываем вместо карандаша, чтобы было видно, что оно выбрано
+    custom = cur not in _EVENING_TIMES
+    times.append(Btn(cur if custom else "✏️", "me:n:custom_evening", style=pick(custom)))
+    mins = [Btn("выкл" if m == 0 else f"{m} мин", f"me:n:bf:{m}", style=pick(before == m))
+            for m in _BEFORE_MINUTES]
+    mins.append(Btn(f"{before} мин" if before not in _BEFORE_MINUTES else "✏️", "me:n:custom_before",
+                    style=pick(before not in _BEFORE_MINUTES)))
+    return [
+        [Btn(f"🔔 Все уведомления · {state(enabled)}", "me:n:all:t")],
+        [Btn(f"🌙 Сводка на завтра · {state(ev)}", "me:n:ev:t")],
+        times,
+        [Btn(f"🔄 Изменения · {state(ch)}", "me:n:ch:t")],
+        [label_btn("⏰ Напоминать перед парой")],
+        mins,
+        nav("m:home"),
+    ]
+
+
 def _teacher_kb(ctx: Ctx, d: date | None) -> Kb:
     """Кнопки под карточкой преподавателя: листание дней без ручного ввода даты."""
     day_label = ls.day_label
@@ -558,8 +594,8 @@ def _teacher_kb(ctx: Ctx, d: date | None) -> Kb:
     return [
         [Btn(f"‹ {day_label(prev_d)}", f"me:ft:{tu.iso(prev_d)}"), Btn("📆", f"me:ftc:{day:%Y-%m}"),
          Btn(f"{day_label(next_d)} ›", f"me:ft:{tu.iso(next_d)}")],
-        [Btn("✓ Сегодня" if d == ctx.today else "Сегодня", f"me:ft:{tu.iso(ctx.today)}"),
-         Btn("✓ Завтра" if d == tomorrow else "Завтра", f"me:ft:{tu.iso(tomorrow)}"),
+        [Btn("Сегодня", f"me:ft:{tu.iso(ctx.today)}", style="primary" if d == ctx.today else None),
+         Btn("Завтра", f"me:ft:{tu.iso(tomorrow)}", style="primary" if d == tomorrow else None),
          Btn("Неделя", f"me:ftw:{tu.iso(tu.monday_of(day))}")],
         [Btn("🔎 Другой преподаватель", "me:findt")],
         nav("m:home"),
