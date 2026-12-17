@@ -96,13 +96,29 @@ def _read_docx(data: bytes) -> list[list[str]]:
     return rows
 
 
-def _ocr_image(data: bytes) -> str:
-    from PIL import Image, ImageOps, ImageEnhance
+# Bothost Basic — 1 ГБ на всё сразу. Скан в 220 dpi на 30 страниц легко съедает память
+# и минуты процессора, поэтому распознаём ограниченный объём и честно говорим об этом.
+OCR_MAX_PAGES = 10
+OCR_PAGE_TIMEOUT_SEC = 40
+OCR_MAX_SIDE_PX = 3000
+
+
+def _ocr(image) -> str:
+    from PIL import ImageOps, ImageEnhance
     import pytesseract
-    image = Image.open(io.BytesIO(data)).convert("RGB")
     image = ImageOps.grayscale(image)
+    if max(image.size) > OCR_MAX_SIDE_PX:
+        image.thumbnail((OCR_MAX_SIDE_PX, OCR_MAX_SIDE_PX))
     image = ImageEnhance.Contrast(image).enhance(1.7)
-    return pytesseract.image_to_string(image, lang="rus+eng", config="--psm 6")
+    try:
+        return pytesseract.image_to_string(image, lang="rus+eng", config="--psm 6", timeout=OCR_PAGE_TIMEOUT_SEC)
+    except RuntimeError as exc:  # pytesseract так сообщает о таймауте
+        raise ValueError("Страница распознаётся слишком долго. Попробуйте скан почётче или XLSX/DOCX.") from exc
+
+
+def _ocr_image(data: bytes) -> str:
+    from PIL import Image
+    return _ocr(Image.open(io.BytesIO(data)).convert("RGB"))
 
 
 def _read_pdf(data: bytes) -> list[list[str]]:
@@ -113,14 +129,13 @@ def _read_pdf(data: bytes) -> list[list[str]]:
     if len(re.sub(r"\s", "", text)) < 30:
         try:
             from pdf2image import convert_from_bytes
-            from PIL import Image, ImageOps, ImageEnhance
-            import pytesseract
+            import pytesseract  # noqa: F401 — проверяем, что OCR вообще установлен
         except ImportError as exc:
             raise ValueError("PDF похож на скан. Для OCR нужны Tesseract и Poppler; попробуйте XLSX или DOCX.") from exc
-        chunks = []
-        for image in convert_from_bytes(data, dpi=220):
-            image = ImageEnhance.Contrast(ImageOps.grayscale(image)).enhance(1.7)
-            chunks.append(pytesseract.image_to_string(image, lang="rus+eng", config="--psm 6"))
+        if len(reader.pages) > OCR_MAX_PAGES:
+            raise ValueError(f"Скан на {len(reader.pages)} стр. — распознаю не больше {OCR_MAX_PAGES}. "
+                             "Разделите файл или пришлите XLSX/DOCX.")
+        chunks = [_ocr(image) for image in convert_from_bytes(data, dpi=220, last_page=OCR_MAX_PAGES)]
         text = "\n".join(chunks)
     rows = _rows_from_text(text)
     return rows if any(_header(row) for row in rows[:30]) else _ocr_fallback_rows(text)

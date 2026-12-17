@@ -138,3 +138,35 @@ class HousekeepingTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SessionImportDoesNotBlockTests(unittest.IsolatedAsyncioTestCase):
+    async def test_bot_answers_others_while_file_is_parsed(self):
+        import time
+        from unittest.mock import patch
+
+        sim = await Sim().setup()
+        await sim.register(100)
+        await sim.repo.set_state(1, "ad:session_import", {})
+
+        def slow_parse(filename, data):
+            time.sleep(0.6)  # имитация OCR
+            return [], ["ничего не нашлось"], "x"
+
+        with patch("app.providers.session_importer.parse_file", slow_parse):
+            started = time.monotonic()
+            admin = asyncio.create_task(sim.do(1, document=("scan.png", b"img")))
+            await asyncio.sleep(0.05)
+            await sim.do(100, command="today")  # студент не ждёт админа
+            student_done = time.monotonic() - started
+            out = await admin
+        self.assertLess(student_done, 0.5)
+        self.assertIn("Ничего не опубликовано", texts(out))
+        await sim.db.close()
+
+    async def test_huge_file_is_refused_early(self):
+        sim = await Sim().setup()
+        await sim.repo.set_state(1, "ad:session_import", {})
+        out = await sim.do(1, document=("scan.pdf", b"0" * (16 * 1024 * 1024)))
+        self.assertIn("больше 15 МБ", texts(out))
+        await sim.db.close()

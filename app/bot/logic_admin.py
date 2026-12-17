@@ -1,6 +1,7 @@
 """Админ-панель: управление всей экосистемой бота через кнопки."""
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime
 import logging
 
@@ -16,6 +17,8 @@ from app.services.fio import describe_reasons, short_name, validate_fio
 log = logging.getLogger(__name__)
 
 PAGE = 6
+SESSION_FILE_MAX_BYTES = 15 * 1024 * 1024
+SESSION_PARSE_TIMEOUT_SEC = 180
 DEFAULT_ADMIN_PERMS = ("users", "homework", "teachers", "stats")
 BOOL_SETTINGS = {
     "hw_show_author": "Показывать автора задания",
@@ -1597,8 +1600,17 @@ async def on_document(ctx: Ctx, state: str, filename: str, data: bytes) -> Out:
     repo = ctx.repo
     if state == "ad:session_import" and ctx.can("schedule"):
         from app.providers import session_importer
+        if len(data) > SESSION_FILE_MAX_BYTES:
+            return Out(screen=Screen("Файл больше 15 МБ. Сожмите скан или пришлите XLSX/DOCX.", [nav("ad:sch")]),
+                       state=state, state_data={})
         try:
-            events, errors, digest = session_importer.parse_file(filename, data)
+            # Разбор и особенно OCR — тяжёлая синхронная работа. В отдельном потоке бот
+            # продолжает отвечать остальным, пока админ ждёт результат.
+            events, errors, digest = await asyncio.wait_for(
+                asyncio.to_thread(session_importer.parse_file, filename, data), SESSION_PARSE_TIMEOUT_SEC)
+        except asyncio.TimeoutError:
+            return Out(screen=Screen("Файл разбирается слишком долго (больше 3 минут). Попробуйте скан почётче, "
+                                     "меньше страниц или XLSX/DOCX.", [nav("ad:sch")]), state=state, state_data={})
         except Exception as e:
             return Out(screen=Screen(f"Не удалось распознать файл: {fm.esc(str(e)[:250])}", [nav("ad:sch")]),
                        state=state, state_data={})
