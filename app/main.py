@@ -117,6 +117,17 @@ async def set_commands(bot: Bot) -> None:
         log.warning("Не удалось установить команды бота: %s", e)
 
 
+async def set_inline_placeholder(bot: Bot, enabled: bool) -> None:
+    """Подсказка в строке ввода после @бот: сразу видно, что писать. Только этот параметр —
+    остальные настройки бота (как в BotFather) не трогаем."""
+    if not enabled or not hasattr(bot, "set_my_settings"):
+        return
+    try:
+        await bot.set_my_settings(inline_query_placeholder="группа и день, например ИС-11 завтра")
+    except TelegramAPIError as e:
+        log.info("Подсказку инлайн-режима не установили: %s", e)
+
+
 async def main() -> None:
     cfg = load_settings()
     logging.basicConfig(level=getattr(logging, cfg.log_level, logging.INFO),
@@ -183,6 +194,7 @@ async def main() -> None:
 
     dp.errors.register(on_error)
     await set_commands(bot)
+    await set_inline_placeholder(bot, repo.flag("ui_tg_features"))
     if await repo.is_empty():
         await alert("ℹ️ База данных пуста. Если это не первый запуск, данные могли пропасть при перезапуске: откройте "
                     "/admin → Бэкап → «Восстановить из файла» и пришлите последний бэкап.")
