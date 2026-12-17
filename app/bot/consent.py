@@ -48,8 +48,8 @@ def needed(ctx: Ctx) -> bool:
 
 def screen(full: bool = False) -> Screen:
     if full:
-        return Screen(FULL, [[ok_btn("✅ Принимаю", "cs:ok")], [Btn("‹ Назад", "cs:short")]])
-    return Screen(SHORT, [[ok_btn("✅ Принимаю", "cs:ok"), Btn("Подробнее", "cs:more")]])
+        return Screen(FULL, [[ok_btn("✅ Принимаю", "pd:ok")], [Btn("‹ Назад", "pd:short")]])
+    return Screen(SHORT, [[ok_btn("✅ Принимаю", "pd:ok"), Btn("Подробнее", "pd:more")]])
 
 
 async def on_cb(ctx: Ctx, parts: list[str]) -> Out:

@@ -28,7 +28,7 @@ async def process(repo: Repo, cfg: Settings, uid: int, username: str | None, nam
     ctx = Ctx(repo, cfg, user, now=now, bot_username=bot_username)
     ctx.services = services or {}
     out: Out | None
-    if callback is not None and callback.startswith("cs:"):
+    if callback is not None and callback.startswith("pd:"):
         return await consent.on_cb(ctx, callback.split(":")[1:])
     if consent.needed(ctx):
         # До согласия ничего не обрабатываем; состояние диалога не трогаем.
