@@ -113,6 +113,35 @@ def _mobile_rows(kb: Kb) -> Kb:
     return out
 
 
+# Цвет, неактивные кнопки и «Скопировать» появились в новых версиях Bot API. Если в контейнере
+# окажется старая aiogram, поле просто не передаём — кнопка останется обычной, бот не упадёт.
+_BTN_FIELDS = set(getattr(InlineKeyboardButton, "model_fields", {}))
+# Общий выключатель из админки («Новые возможности Telegram»); выставляется при старте и по кнопке.
+NEW_TG_FEATURES = True
+
+
+def _button(b: Btn) -> InlineKeyboardButton:
+    extra: dict = {}
+    fancy = NEW_TG_FEATURES
+    if fancy and b.style in ("success", "danger", "primary") and "style" in _BTN_FIELDS:
+        extra["style"] = b.style
+    if b.web_app_url:
+        return InlineKeyboardButton(text=b.text, web_app=WebAppInfo(url=b.web_app_url), **extra)
+    if b.url:
+        return InlineKeyboardButton(text=b.text, url=b.url, **extra)
+    if fancy and b.copy and "copy_text" in _BTN_FIELDS:
+        from aiogram.types import CopyTextButton
+        return InlineKeyboardButton(text=b.text, copy_text=CopyTextButton(text=b.copy[:256]), **extra)
+    if fancy and b.disabled and "disabled" in _BTN_FIELDS:
+        from aiogram.types import DisabledButton
+        return InlineKeyboardButton(text=b.text, disabled=DisabledButton(), **extra)
+    data = b.data or "noop"
+    if len(data.encode("utf-8")) > 64:
+        log.error("callback_data длиннее 64 байт: %s", data)
+        data = "noop"
+    return InlineKeyboardButton(text=b.text, callback_data=data, **extra)
+
+
 def to_markup(kb: Kb | None) -> InlineKeyboardMarkup | None:
     if not kb:
         return None
@@ -120,16 +149,9 @@ def to_markup(kb: Kb | None) -> InlineKeyboardMarkup | None:
     for row in _mobile_rows(kb):
         btns = []
         for b in row:
-            if b.web_app_url:
-                btns.append(InlineKeyboardButton(text=b.text, web_app=WebAppInfo(url=b.web_app_url)))
-            elif b.url:
-                btns.append(InlineKeyboardButton(text=b.text, url=b.url))
-            else:
-                data = b.data or "noop"
-                if len(data.encode("utf-8")) > 64:
-                    log.error("callback_data длиннее 64 байт: %s", data)
-                    data = "noop"
-                btns.append(InlineKeyboardButton(text=b.text, callback_data=data))
+            if b.copy and not (NEW_TG_FEATURES and "copy_text" in _BTN_FIELDS) and not b.data:
+                continue  # без поддержки копирования кнопке нечего делать — не показываем
+            btns.append(_button(b))
         if btns:
             rows.append(btns)
     return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None

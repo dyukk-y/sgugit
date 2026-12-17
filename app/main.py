@@ -127,6 +127,7 @@ async def main() -> None:
     await migrate(db)
     repo = Repo(db)
     await repo.load_settings()
+    tg.NEW_TG_FEATURES = repo.flag("ui_tg_features")
     bot = Bot(token=cfg.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     me = await bot.get_me()
     try:

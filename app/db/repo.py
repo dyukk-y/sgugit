@@ -33,6 +33,13 @@ DEFAULT_SETTINGS = {
     "sync_enabled": "1",
     "group_require_start": "0",  # require every group-chat user to open the bot in private first
     "notify_changes": "1",       # глобальный выключатель рассылки «изменения в расписании» (личка и чаты)
+    # Выключатели обновления: всё новое можно вернуть к прежнему виду кнопкой в админке, без деплоя.
+    "ui_tg_features": "1",       # цветные/неактивные кнопки, «Скопировать», ответы только одному в группе
+    "ui_new_schedule": "1",      # новый вид пары, дня и недели
+    "ui_new_menu": "1",          # компактное главное меню
+    "ui_new_teacher": "1",       # новый кабинет преподавателя
+    "consent_required": "1",     # спрашивать согласие на обработку данных при первом входе
+    "rating_public": "0",        # оценки преподавателей видны всем (иначе — только главному админу)
 }
 
 USER_COLS = {"username", "tg_name", "group_id", "fio", "fio_status", "role", "admin_perms", "head_blocked", "hw_blocked", "banned",

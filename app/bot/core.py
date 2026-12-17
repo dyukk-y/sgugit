@@ -20,6 +20,28 @@ class Btn:
     data: str | None = None
     url: str | None = None
     web_app_url: str | None = None
+    # Оформление из Bot API 10.x. Старые клиенты просто не покажут цвет, а если
+    # библиотека не знает поле — tg.to_markup тихо откатится к обычной кнопке.
+    style: str | None = None      # "success" — зелёная, "danger" — красная, "primary" — синяя
+    copy: str | None = None       # текст, который кнопка копирует в буфер обмена
+    disabled: bool = False        # заголовки и пустые клетки календаря: нажатие ничего не делает
+
+
+def ok_btn(text: str, data: str) -> Btn:
+    return Btn(text, data, style="success")
+
+
+def danger_btn(text: str, data: str) -> Btn:
+    return Btn(text, data, style="danger")
+
+
+def main_btn(text: str, data: str) -> Btn:
+    return Btn(text, data, style="primary")
+
+
+def label_btn(text: str) -> Btn:
+    """Кнопка-подпись: календарные заголовки, «3/7» в листалке и т.п."""
+    return Btn(text, "noop", disabled=True)
 
 
 Kb = list[list[Btn]]
@@ -63,9 +85,10 @@ def home_btn() -> Btn:
 
 
 def nav(back: str | None = None) -> list[Btn]:
+    # «Назад», который ведёт в то же главное меню, — просто лишняя кнопка
     row = []
-    if back:
-        row.append(Btn("◀ Назад", back))
+    if back and back != "m:home":
+        row.append(Btn("‹ Назад", back))
     row.append(home_btn())
     return row
 
@@ -77,7 +100,7 @@ def pager(prefix: str, page: int, total: int, size: int = PAGE) -> list[Btn]:
     row = []
     if page > 0:
         row.append(Btn("◀", f"{prefix}:{page - 1}"))
-    row.append(Btn(f"{page + 1}/{pages}", "noop"))
+    row.append(label_btn(f"{page + 1}/{pages}"))
     if page < pages - 1:
         row.append(Btn("▶", f"{prefix}:{page + 1}"))
     return row
