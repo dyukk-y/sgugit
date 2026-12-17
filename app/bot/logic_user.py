@@ -742,9 +742,15 @@ async def on_text_me(ctx: Ctx, state: str, data: dict, text: str) -> Out:
         if not groups:
             return Out(screen=Screen("Не нашёл такую группу. Попробуйте ещё раз.", [nav("m:home")]),
                        state="me:other", state_data={})
-        if len(groups) == 1:
+        typed = norm_group(text)
+        guessed = not any(typed == g["norm"] or typed in g["norm"] for g in groups)
+        if len(groups) == 1 and not guessed:
             return Out(screen=await ls.day_screen(ctx, "today", groups[0]["id"]), clear_state=True)
         kb = [[Btn(g["name"], f"s:d:today:{g['id']}")] for g in groups[:6]] + [nav("m:home")]
+        if guessed:
+            # Нашлось только похожее название — не подменяем молча, а спрашиваем.
+            title = f"Группу «{fm.esc(text.strip()[:30])}» не нашёл. Может быть, вы имели в виду:"
+            return Out(screen=Screen(title, kb), state="me:other", state_data={})
         return Out(screen=Screen("Выберите группу:", kb), clear_state=True)
     if state == "me:findt":
         from app.bot import logic_find

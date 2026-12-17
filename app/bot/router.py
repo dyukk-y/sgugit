@@ -11,8 +11,9 @@ from app.db.repo import canonical_group_name
 from app.services import format as fm
 from app.services.nlu import Intent, detect_intent, parse_hw_phrase, parse_when
 
-UNKNOWN_HINT = ("Не понял вопрос 🤔 Попробуйте, например: «какие завтра пары?», «где завтра первая пара?», "
-                "«что задали?» — или пользуйтесь кнопками.")
+UNKNOWN_HINT = ("Не понял вопрос 🤔\n"
+                "Спросите, например: «какие пары завтра?», «где первая пара?», «когда физика?» "
+                "— или нажмите кнопку ниже.")
 
 # состояния, в которых бот ждёт нажатия кнопки, а не текста
 BUTTON_STATES = {"hw:pick", "hw:confirm", "reg:fio_confirm", "ad:bc_confirm", "ad:restore_confirm", "hd:bc_confirm", "p:confirm"}
@@ -194,10 +195,9 @@ async def handle_text(ctx: Ctx, text: str, text_html: str | None = None) -> Out:
             if answer.kb is None:
                 answer.kb = [[home_btn()]]
             return Out(screen=answer)
-    menu = await logic_user.main_menu(ctx)
+    # Короткая подсказка вместо всего главного меню: так ответ не превращается в простыню.
     hint = ctx.repo.setting("unknown_text") or UNKNOWN_HINT
-    menu.text = hint + "\n\n" + menu.text
-    return Out(screen=menu)
+    return Out(screen=Screen(hint, [[Btn("📅 Сегодня", "s:d:today"), Btn("Завтра", "s:d:tom")], [home_btn()]]))
 
 
 async def handle_document(ctx: Ctx, filename: str, blob: bytes, file_id: str | None = None) -> Out:
