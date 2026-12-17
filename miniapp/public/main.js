@@ -107,6 +107,27 @@
     },
   };
 
+  // --- Согласие на обработку данных (один раз) ---
+  // Отметка лежит в облаке Telegram, поэтому на другом телефоне второй раз не спросим.
+  // Вне Telegram (или на старом клиенте) — в localStorage браузера.
+  const CONSENT_KEY = 'consent_v1';
+  const Consent = {
+    load() {
+      return new Promise((resolve) => {
+        const c = Prefs.cloud();
+        if (!c) { let v = null; try { v = localStorage.getItem(CONSENT_KEY); } catch (_) {} resolve(Boolean(v)); return; }
+        // Облако не ответило — не держим человека на пороге: показываем экран согласия.
+        const t = setTimeout(() => resolve(false), 3000);
+        try { c.getItem(CONSENT_KEY, (err, v) => { clearTimeout(t); resolve(!err && Boolean(v)); }); } catch (_) { clearTimeout(t); resolve(false); }
+      });
+    },
+    save() {
+      const v = String(Math.floor(Date.now() / 1000));
+      const c = Prefs.cloud();
+      try { if (c) c.setItem(CONSENT_KEY, v); else localStorage.setItem(CONSENT_KEY, v); } catch (_) {}
+    },
+  };
+
   // --- Утилиты ---
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const SVG_TAGS = new Set(['svg', 'g', 'path', 'line', 'circle', 'text', 'polygon']);
@@ -2024,6 +2045,27 @@
       h('p', null, h('a', { href: '#/about' }, 'О сервисе'), ' · ', h('a', { href: '#/privacy' }, 'Как защищены данные')));
   }
 
+  // Экран согласия при первом входе. Пока не нажали «Принимаю», дальше не идём.
+  function askConsent() {
+    return new Promise((resolve) => {
+      const more = h('ul', { class: 'plain', hidden: true },
+        h('li', null, 'Кто обрабатывает: администрация бота. Связаться — через «Поддержку» в боте.'),
+        h('li', null, 'Логин и пароль кабинета вуза используются только для входа и не сохраняются на сервере.'),
+        h('li', null, 'Данные кабинета (оценки, работы, справки) загружаются с сайта вуза, пока вы их смотрите, и не записываются.'),
+        h('li', null, 'Сервер держит в памяти только зашифрованный ключ сессии и удаляет его при выходе или по таймеру.'),
+        h('li', null, 'В облаке Telegram хранятся галочки уведомлений и эта отметка о согласии — ничего личного.'),
+        h('li', null, 'Данные не передаются третьим лицам. Отозвать согласие — кнопкой «Выйти» и удалением данных в боте.'));
+      const moreBtn = h('button', { class: 'btn-line', type: 'button', on: { click: () => { more.hidden = !more.hidden; moreBtn.textContent = more.hidden ? 'Подробнее' : 'Свернуть'; } } }, 'Подробнее');
+      $('view').replaceChildren(
+        h('section', { class: 'hello' }, h('h1', null, 'Прежде чем начать'),
+          h('p', null, 'Чтобы показать ваш личный кабинет, приложение передаёт логин и пароль на сайт вуза и временно держит сессию входа. Ничего не сохраняем и никому не передаём.')),
+        h('section', { class: 'plate' }, more,
+          h('p', null, 'Нажимая «Принимаю», вы соглашаетесь на обработку этих данных.'),
+          h('button', { class: 'btn-staff', type: 'button', on: { click: () => { Consent.save(); haptic('light'); resolve(); } } }, h('span', null, 'Принимаю')),
+          moreBtn));
+    });
+  }
+
   async function boot() {
     if (tg) {
       tg.ready();
@@ -2054,6 +2096,8 @@
       try { history.replaceState(null, '', location.pathname + `#/${go0}`); } catch (_) { location.hash = `#/${go0}`; }
     }
     await Prefs.load();
+    // вне Telegram кабинет не открывается и данные не обрабатываются — спрашивать незачем
+    if (inTelegram && !(await Consent.load())) await askConsent();
 
     try {
       const r = await fetch('/api/config', { cache: 'no-store', credentials: 'omit' });
