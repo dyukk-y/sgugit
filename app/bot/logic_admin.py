@@ -7,7 +7,7 @@ import logging
 
 from app import timeutil as tu
 from app.bot.core import ALL_PERMS, PERM_LABELS, Btn, Ctx, Kb, Out, Screen, home_btn, nav, pager
-from app.bot import logic_persistent_schedule as persistent_schedule
+from app.bot import logic_persistent_schedule as persistent_schedule, ui_flags
 from app.providers import importer
 from app.services import backup as bk
 from app.services import export as ex
@@ -31,6 +31,23 @@ BOOL_SETTINGS = {
 INT_SETTINGS = {
     "hw_daily_limit": "Заданий в сутки от одного студента",
     "fio_auto_delay_min": "Автопроверка ФИО через (мин)",
+}
+# Выключатели обновления: каждый пункт можно вернуть к прежнему виду без деплоя.
+UI_SWITCHES = {
+    "ui_new_schedule": ("Новый вид расписания", "«3 пара · 14:00», «идёт сейчас», свёрнутые прошедшие дни"),
+    "ui_new_menu": ("Компактное меню и справка", "меню до 6 рядов, приветствие один раз, короткая справка"),
+    "ui_new_teacher": ("Новый кабинет преподавателя", "мои группы, изменения, аудитории по парам, вопросы словами"),
+    "ui_tg_features": ("Новые кнопки Telegram", "цвет, неактивные подписи, «Скопировать»"),
+    "consent_required": ("Согласие при первом входе", "экран 152-ФЗ в личке"),
+    "rating_public": ("Оценки преподавателей для всех", "пока выключено, раздел видите только вы"),
+}
+AUDIT_FILTERS = {
+    "all": ("Все", ()),
+    "set": ("Настройки", ("setting", "rating_toggle", "ui_text", "interface_text", "parity_anchor")),
+    "bk": ("Бэкапы", ("backup", "restore", "export", "import", "snapshot", "session_import")),
+    "fio": ("ФИО", ("fio", "register")),
+    "hw": ("Задания", ("hw_",)),
+    "me": ("Личные данные", ("consent", "forget_me", "self_delete")),
 }
 _RESTORE: dict[int, dict] = {}
 
@@ -221,18 +238,74 @@ async def menu_screen(ctx: Ctx) -> Screen:
         if row:
             rows.append(row)
 
-    pair(Btn("📊 Статистика", "ad:stats") if ctx.can("stats") else None,
-         Btn("🏘 Группы бота", "ad:groups"))
+    pair(Btn("🩺 Состояние", "ad:status"),
+         Btn("📊 Статистика", "ad:stats") if ctx.can("stats") else None)
     pair(Btn("👥 Пользователи", "ad:u") if ctx.can("users") else None,
-         Btn(f"💬 Диалоги · {unread}", "ad:msg:0"))
-    pair(Btn(f"🛡 ФИО · {pend_fio}", "ad:fq:0") if ctx.can("users") else None,
-         Btn("🗓 Расписание", "ad:sch") if ctx.can("schedule") else None)
-    pair(Btn("📝 Задания", "ad:hw") if ctx.can("homework") else None,
-         Btn("⭐ Рейтинг", "ad:rt") if ctx.can("teachers") else None)
+         Btn(f"🛡 ФИО · {pend_fio}", "ad:fq:0") if ctx.can("users") else None)
+    pair(Btn("🗓 Расписание", "ad:sch") if ctx.can("schedule") else None,
+         Btn("📝 Задания", "ad:hw") if ctx.can("homework") else None)
+    pair(Btn("🏘 Чаты", "ad:groups"), Btn(f"💬 Диалоги · {unread}", "ad:msg:0"))
     pair(Btn("📣 Рассылка", "ad:bc") if ctx.can("broadcast") else None,
-         Btn("🧰 Инструменты", "ad:tools") if ctx.is_super or ctx.can("users") else None)
+         Btn("💾 Бэкапы", "ad:bk") if ctx.is_super else None)
+    # Оценки преподавателей пока скрыты от студентов — в меню только у главного админа
+    rating = Btn("⭐ Рейтинг", "ad:rt") if ctx.can("teachers") and (ctx.is_super or ctx.repo.flag("rating_public")) else None
+    pair(Btn("🎛 Выключатели", "ad:switches") if ctx.is_super else None, rating)
+    pair(Btn("🧰 Ещё", "ad:tools") if ctx.is_super or ctx.can("users") else None)
     rows.append([home_btn()])
     return Screen("<b>⚙️ Панель управления</b>\nВыберите раздел", rows)
+
+
+def _switches_screen(ctx: Ctx) -> Screen:
+    lines = ["<b>🎛 Выключатели</b>", "Новое из обновления. Выключите пункт — он вернётся к прежнему виду сразу, без перезапуска.", ""]
+    kb: Kb = []
+    for key, (label, hint) in UI_SWITCHES.items():
+        on = ctx.repo.flag(key)
+        lines.append(f"{'🟢' if on else '⚪️'} <b>{label}</b> — {hint}")
+        kb.append([Btn(f"{label} · {'вкл' if on else 'выкл'}", f"ad:ui:{key}", style="success" if on else None)])
+    kb.append(nav("ad:menu"))
+    return Screen("\n".join(lines), kb)
+
+
+async def status_screen(ctx: Ctx) -> Screen:
+    """Короткая сводка «всё ли в порядке»: синхронизация, бэкап, очередь дел."""
+    repo = ctx.repo
+    now = tu.now_ts()
+
+    def ago(ts: int) -> str:
+        if not ts:
+            return "ещё не было"
+        minutes = max(0, (now - ts) // 60)
+        when = datetime.fromtimestamp(ts, tu.tz()).strftime("%d.%m %H:%M")
+        return f"{when} ({tu.fmt_duration(int(minutes))} назад)" if minutes < 48 * 60 else when
+
+    sync_ok = int(repo.setting("sync_last_ok") or 0)
+    fails = repo.int_setting("sync_fail_count") if repo.setting("sync_fail_count") else 0
+    backup_ok = int(repo.setting("backup_last_ok") or 0)
+    sync_mark = "🟢" if sync_ok and now - sync_ok < 6 * 3600 and not fails else "🟠"
+    backup_mark = "🟢" if backup_ok and now - backup_ok < 26 * 3600 else "🟠"
+    lines = ["<b>🩺 Состояние</b>", "",
+             f"{sync_mark} Расписание с сайта: {ago(sync_ok)}" + (f" · сбоев подряд: {fails}" if fails else "")]
+    if fails and repo.setting("sync_last_error"):
+        lines.append(f"<i>{fm.esc(repo.setting('sync_last_error')[:160])}</i>")
+    lines.append(f"{backup_mark} Последний бэкап: {ago(backup_ok)}")
+    if repo.flag("maintenance"):
+        lines.append("🟠 Включён режим техработ")
+    if not repo.flag("sync_enabled"):
+        lines.append("🟠 Автосинхронизация выключена")
+    pend = await repo.count("users", "fio_status = 'pending'")
+    unread = int(await repo.db.scalar("SELECT COUNT(*) FROM support_messages WHERE sender_role = 'user' AND seen = 0") or 0)
+    dau = await repo.count("users", "last_seen >= ?", now - 86400)
+    lines += ["", f"Пользователей за сутки: <b>{dau}</b>",
+              f"ФИО на проверке: <b>{pend}</b> · непрочитанных обращений: <b>{unread}</b>",
+              f"База: {'SQLite' if repo.db.kind == 'sqlite' else 'PostgreSQL'}"]
+    off = [label for key, (label, _) in UI_SWITCHES.items() if key != "rating_public" and not repo.flag(key)]
+    if off:
+        lines.append("Выключено из обновления: " + ", ".join(off))
+    kb: Kb = [[Btn("🔄 Обновить", "ad:status")]]
+    if ctx.is_super:
+        kb.append([Btn("💾 Бэкапы", "ad:bk"), Btn("🎛 Выключатели", "ad:switches")])
+    kb.append(nav("ad:menu"))
+    return Screen("\n".join(lines), kb)
 
 
 async def _tools_screen(ctx: Ctx) -> Screen:
@@ -1166,6 +1239,20 @@ async def on_cb(ctx: Ctx, parts: list[str]) -> Out:
         if not _need(ctx, sup=True):
             return _deny()
         return Out(screen=_settings_screen(ctx))
+    if act == "status":
+        return Out(screen=await status_screen(ctx))
+    if act == "switches":
+        if not _need(ctx, sup=True):
+            return _deny()
+        return Out(screen=_switches_screen(ctx))
+    if act == "ui" and arg in UI_SWITCHES:
+        if not _need(ctx, sup=True):
+            return _deny()
+        new = "0" if repo.flag(arg) else "1"
+        await repo.set_setting(arg, new)
+        await repo.audit(ctx.uid, "setting", f"{arg}={new}")
+        ui_flags.apply(repo)
+        return Out(screen=_switches_screen(ctx), toast=f"{UI_SWITCHES[arg][0]}: {'вкл' if new == '1' else 'выкл'}")
     if act == "st" and arg in BOOL_SETTINGS:
         if not _need(ctx, sup=True):
             return _deny()
@@ -1181,12 +1268,17 @@ async def on_cb(ctx: Ctx, parts: list[str]) -> Out:
     if act == "aud":
         if not _need(ctx, sup=True):
             return _deny()
-        rows = await repo.list_audit(15)
-        lines = ["<b>Журнал действий</b>"]
+        flt = arg if arg in AUDIT_FILTERS else "all"
+        rows = await repo.list_audit(20, AUDIT_FILTERS[flt][1])
+        lines = [f"<b>Журнал действий</b> · {AUDIT_FILTERS[flt][0].lower()}"]
+        if not rows:
+            lines.append("Записей нет.")
         for r in rows:
             when = datetime.fromtimestamp(int(r["ts"]), tu.tz()).strftime("%d.%m %H:%M")
             lines.append(f"{when} · {r['actor']} · {fm.esc(r['action'])} {fm.esc(r['details'])}")
-        return Out(screen=Screen("\n".join(lines)[:3900], [nav("ad:menu")]))
+        chips = [Btn(("✓ " if key == flt else "") + label, f"ad:aud:{key}") for key, (label, _) in AUDIT_FILTERS.items()]
+        kb = [chips[i:i + 3] for i in range(0, len(chips), 3)] + [nav("ad:tools")]
+        return Out(screen=Screen("\n".join(lines)[:3900], kb))
 
     # ---- бэкап и экспорт ----
     if act == "bk":

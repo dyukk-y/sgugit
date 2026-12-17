@@ -1344,8 +1344,13 @@ class Repo:
         await self.db.execute("INSERT INTO audit (ts, actor, action, details) VALUES (?, ?, ?, ?)",
                               now_ts(), actor, action, details[:500], volatile=True)
 
-    async def list_audit(self, limit: int = 15) -> list[dict]:
-        return await self.db.fetchall("SELECT * FROM audit ORDER BY id DESC LIMIT ?", limit)
+    async def list_audit(self, limit: int = 15, actions: tuple[str, ...] = ()) -> list[dict]:
+        if not actions:
+            return await self.db.fetchall("SELECT * FROM audit ORDER BY id DESC LIMIT ?", limit)
+        # префиксы: ("hw_",) найдёт hw_edit, hw_delete и т.д.
+        where = " OR ".join("action LIKE ?" for _ in actions)
+        return await self.db.fetchall(f"SELECT * FROM audit WHERE {where} ORDER BY id DESC LIMIT ?",
+                                      *[f"{a}%" for a in actions], limit)
 
     async def first_time(self, key: str) -> bool:
         n = await self.db.execute("INSERT INTO notif_log (k, ts) VALUES (?, ?) ON CONFLICT (k) DO NOTHING",
