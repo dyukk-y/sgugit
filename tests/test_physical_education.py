@@ -42,7 +42,6 @@ def test_today_status_empty_schedule():
 
 
 def test_physical_education_query_phrases():
-    from app.bot.logic_physical_education import is_query
 
     assert is_query("кто сейчас в вузе из преподавателей физкультуры")
     assert is_query("кто из преподавателей физической культуры сегодня в вузе")

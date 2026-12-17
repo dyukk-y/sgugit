@@ -12,7 +12,7 @@ from app.providers import importer
 from app.services import backup as bk
 from app.services import export as ex
 from app.services import format as fm
-from app.services.fio import describe_reasons, short_name, validate_fio
+from app.services.fio import describe_reasons, validate_fio
 
 log = logging.getLogger(__name__)
 
@@ -1747,7 +1747,7 @@ async def on_document(ctx: Ctx, state: str, filename: str, data: bytes) -> Out:
         sync = ctx.services.get("sync")
         if sync is None:
             return Out(toast="Сервис недоступен", alert=True)
-        res = await sync.apply_import(recs)
+        await sync.apply_import(recs)
         groups = len({r.group for r in recs})
         await repo.audit(ctx.uid, "import", f"{filename}:{len(recs)}")
         return Out(screen=Screen(f"Загружено занятий: {len(recs)} · групп: {groups} ✅\nОни помечены ✏️ и не "

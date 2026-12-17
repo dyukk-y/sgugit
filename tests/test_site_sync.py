@@ -4,7 +4,7 @@ from app.db.core import Database
 from app.db.schema import migrate
 from app.db.repo import Repo
 from app.providers.site import parse_html, ParseError, parse_group_links
-from app.providers.importer import parse_rows, parse_file, parse_manual_line, read_csv
+from app.providers.importer import parse_rows, parse_file, parse_manual_line
 from app.services.sync import SyncService
 from app.timeutil import today, iso
 from app.models import LessonRec

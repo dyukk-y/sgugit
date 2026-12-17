@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta
 
 from app import timeutil as tu
 from app.bot import logic_find
-from app.bot.core import Btn, Ctx, Kb, Out, Screen, b, home_btn, label_btn
+from app.bot.core import Btn, Ctx, Kb, Screen, home_btn, label_btn
 from app.services import format as fm
 from app.services.nlu import Intent
 

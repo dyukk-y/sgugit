@@ -1,5 +1,5 @@
 import asyncio, unittest, json
-from datetime import date, timedelta
+from datetime import timedelta
 from app.db.core import Database
 from app.db.schema import MIGRATIONS, migrate
 from app.db.repo import Repo, canonical_group_name, norm_group, teacher_key

@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import time
-from datetime import datetime, date, timedelta
+from datetime import date, timedelta
 
 from app import timeutil as tu
 from app.bot import logic_schedule as ls, logic_teacher
-from app.bot.core import Btn, Ctx, Kb, Out, Screen, b, daily_quota, danger_btn, home_btn, label_btn, nav
+from app.bot.core import Btn, Ctx, Kb, Out, Screen, danger_btn, home_btn, label_btn, nav
 from app.db.repo import canonical_group_name, norm_group
 from app.services import format as fm
 from app.services.fio import validate_fio
@@ -540,8 +540,8 @@ async def notif_screen(ctx: Ctx) -> Screen:
     kb: Kb = [
         [Btn(f"🔔 Все уведомления: {_onoff(enabled)}", "me:n:all:t")],
         [Btn(f"🌙 Вечерняя сводка: {_onoff(ev)}", "me:n:ev:t")],
-        [Btn((f"✅ " if u["n_evening_time"] == t else "") + f"🕒 {t}", f"me:n:et:{t.replace(':', '')}") for t in ("19:00", "20:00")],
-        [Btn((f"✅ " if u["n_evening_time"] == t else "") + f"🕒 {t}", f"me:n:et:{t.replace(':', '')}") for t in ("21:00", "22:00")],
+        [Btn(("✅ " if u["n_evening_time"] == t else "") + f"🕒 {t}", f"me:n:et:{t.replace(':', '')}") for t in ("19:00", "20:00")],
+        [Btn(("✅ " if u["n_evening_time"] == t else "") + f"🕒 {t}", f"me:n:et:{t.replace(':', '')}") for t in ("21:00", "22:00")],
         [Btn("🕒 Время сводки", "me:n:custom_evening")],
         [Btn(f"🔄 Изменения в расписании: {_onoff(ch)}", "me:n:ch:t")],
         [Btn((("✅ " if before == m else "") + ("⏰ Перед парой: выкл" if m == 0 else f"⏰ За {m} мин")), f"me:n:bf:{m}") for m in (0, 15)],

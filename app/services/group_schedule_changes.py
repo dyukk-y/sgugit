@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 
 from app import timeutil as tu
 from app.services.nlu import _lesson_number, find_subject, parse_when

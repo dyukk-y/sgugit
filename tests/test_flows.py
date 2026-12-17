@@ -1,5 +1,5 @@
-import asyncio, unittest, gzip
-from datetime import datetime, timedelta, date
+import asyncio, unittest
+from datetime import datetime
 from app import timeutil as tu
 from app.config import Settings
 from app.db.core import Database
@@ -9,7 +9,6 @@ from app.bot import runtime, router
 from app.bot.core import Ctx
 from app.models import LessonRec
 from app.services.sync import SyncService
-from app.services.backup import make_backup
 from app.services.fio_verify import auto_verify_pending
 
 NOW = datetime(2026, 10, 14, 12, 0, tzinfo=tu.tz())  # среда, 12:00
@@ -322,7 +321,7 @@ class T(unittest.TestCase):
             self.assertNotIn("Привет!", texts(out))
             self.assertIn("Задания на сегодня", texts(out))
             self.assertIn("Подготовить конспект", texts(out))
-            self.assertIn(f"h:l:0", datas(out))
+            self.assertIn("h:l:0", datas(out))
 
             overdue = await s.repo.add_hw(gid, "Математика", None, "Просрочено", "2026-10-13", 202, "approved")
             future = await s.repo.add_hw(gid, "Физика", None, "Скоро", "2026-10-15", 202, "approved")
@@ -336,9 +335,9 @@ class T(unittest.TestCase):
             self.assertIn(f"h:v:{overdue}:active", datas(out))
 
             out = await s.do(202, callback=f"h:v:{future}:done")
-            self.assertIn(f"h:l:0:done", datas(out))
+            self.assertIn("h:l:0:done", datas(out))
             out = await s.do(202, callback=f"h:dn:{future}:done")
-            self.assertIn(f"h:l:0:done", datas(out))
+            self.assertIn("h:l:0:done", datas(out))
             await s.db.close()
         run(go())
 

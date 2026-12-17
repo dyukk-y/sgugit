@@ -16,7 +16,7 @@ from app.bot import logic_chat as lc, logic_user
 from app.bot.core import Btn, Ctx, Screen
 from app.config import Settings
 from app.db.core import Database
-from app.db.repo import Repo, ApplyResult
+from app.db.repo import Repo
 from app.db.schema import migrate
 from app.models import LessonRec
 from app.services.notifier import Notifier

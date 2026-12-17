@@ -1,4 +1,3 @@
-import asyncio
 import unittest
 
 from app import timeutil as tu

@@ -1,7 +1,5 @@
 """Regression tests for Telegram ChatPhoto handling and admin group avatars."""
-import asyncio
 import os
-import sys
 import tempfile
 from pathlib import Path
 from unittest.mock import patch

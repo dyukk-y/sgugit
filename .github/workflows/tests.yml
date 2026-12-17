@@ -2,7 +2,7 @@ name: Python and Mini App checks
 
 on:
   push:
-    branches: ["main", "feature/group-schedule-updates"]
+    branches: ["main"]
   pull_request:
 
 permissions:
@@ -26,6 +26,10 @@ jobs:
         run: python -m compileall -q app tests
       - name: Check undefined names
         run: python tools/check_names.py
+      - name: Lint (ruff, only real errors)
+        run: |
+          pip install ruff==0.17.8
+          ruff check app tests tools
       - name: Run Python unit tests
         run: python -m unittest discover -s tests -v
       - name: Set up Node.js

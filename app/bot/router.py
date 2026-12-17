@@ -4,7 +4,6 @@ from __future__ import annotations
 import re
 from datetime import date, timedelta
 
-from app import timeutil as tu
 from app.bot import logic_admin, logic_dean_offices, logic_hw, logic_physical_education, logic_schedule as ls, logic_teacher, logic_teachers, logic_user
 from app.bot.core import Btn, Ctx, Out, Screen, home_btn
 from app.db.repo import canonical_group_name

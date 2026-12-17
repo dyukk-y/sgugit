@@ -16,7 +16,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from app.services.fio_data import (CELEBRITY_PAIRS, CELEBRITY_SURNAMES, COMMON_SURNAMES, FAKE_SURNAMES, FEMALE_NAMES,
                                    GIVEN_NAMES, MALE_NAMES, NAME_AND_SURNAME, NON_NAME_WORDS, SHORT_FOREIGN,

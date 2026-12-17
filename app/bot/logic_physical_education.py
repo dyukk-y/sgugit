@@ -1,7 +1,6 @@
 """Поиск преподавателей по предмету и их статуса по расписанию на сегодня."""
 from __future__ import annotations
 
-import re
 
 from app import timeutil as tu
 from app.bot.core import Btn, Ctx, Screen, home_btn
