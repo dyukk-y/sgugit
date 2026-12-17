@@ -135,7 +135,16 @@ def _schedule_lines(ctx: Ctx, lessons: list[dict], day: date | None) -> list[str
     if day is not None:
         ls = [l for l in lessons if l["day"] == tu.iso(day)]
         if not ls:
-            return [f"📅 {fm.when_word(day, ctx.today).capitalize()} пар в расписании нет."]
+            empty = [f"📅 {fm.when_word(day, ctx.today).capitalize()} пар в расписании нет."]
+            # Сразу подсказываем ближайший день с парами — чтобы не листать вслепую.
+            later = [l for l in lessons if l["day"] > tu.iso(day)]
+            if later:
+                nd = tu.parse_iso(later[0]["day"])
+                near = (nd - ctx.today).days in (0, 1, 2)
+                when = f"{fm.when_word(nd, ctx.today)}, {tu.fmt_date(nd)}" if near else tu.fmt_date(nd)
+                empty.append(f"⏭️ Ближайшая — <b>{when}</b>")
+                empty.extend(_teacher_lesson_card(later[0]))
+            return empty
         result = [f"📅 <b>{fm.when_word(day, ctx.today).capitalize()}</b>"]
         for l in ls[:5]:
             result.extend(_teacher_lesson_card(l))
@@ -156,7 +165,10 @@ def _schedule_lines(ctx: Ctx, lessons: list[dict], day: date | None) -> list[str
             f"📅 {tu.fmt_date(d)}", *_teacher_lesson_card(first)]
 
 
-async def teacher_answer(ctx: Ctx, query: str, day: date | None = None) -> Screen:
+async def teacher_answer(ctx: Ctx, query: str, day: date | None = None,
+                         choices: list[tuple[str, str]] | None = None) -> Screen:
+    """Карточка преподавателя. Если нашлись однофамильцы, в choices попадут пары
+    (подпись для кнопки, точный запрос с инициалами)."""
     surname, initials = _parse_query(query)
     if not surname:
         return Screen("Назовите фамилию преподавателя, например: «где найти Иванова?».")
@@ -230,6 +242,48 @@ async def teacher_answer(ctx: Ctx, query: str, day: date | None = None) -> Scree
     head = ""
     if len(items) > 1 and not initials:
         head = "Нашёл нескольких с такой фамилией, уточните инициалы:\n\n"
+    if choices is not None and len(items) > 1:
+        for key, info in items[:6]:
+            choices.append((short_label(info["name"]), f"{key[0]} {key[1]}".strip()))
     if len(items) > 4:
         blocks.append(f"…и ещё {len(items) - 4}. Уточните инициалы.")
     return Screen((head + "\n\n".join(blocks))[:3800], rich=True, photo_path=photo_path, photo_url=photo_url)
+
+
+def short_label(full_name: str) -> str:
+    """«Иванов Иван Иванович» → «Иванов И. И.» — для кнопок с однофамильцами."""
+    parts = full_name.split()
+    if len(parts) < 2:
+        return full_name
+    initials = " ".join(f"{p[0]}." for p in parts[1:3] if p and p[0].isalpha())
+    return f"{parts[0]} {initials}".strip()
+
+
+async def teacher_week(ctx: Ctx, query: str, monday: date) -> Screen:
+    """Неделя преподавателя: по дням, у каждой пары — группа."""
+    surname, initials = _parse_query(query)
+    sunday = monday + timedelta(days=6)
+    lessons = await ctx.repo.teacher_lessons(surname, initials, tu.iso(monday), tu.iso(sunday))
+    lessons = [l for l in lessons if not l.get("cancelled")]
+    names = {n for l in lessons for n in split_teachers(l["teacher"]) if same_person(name_parts(n), (surname, initials))}
+    who = fm.esc(sorted(names)[0]) if len(names) == 1 else fm.esc(surname.capitalize())
+    parts = [f"<b>{who} · неделя {tu.fmt_dm(monday)}–{tu.fmt_dm(sunday)}</b>"]
+    by_day: dict[str, list[dict]] = {}
+    for l in lessons:
+        by_day.setdefault(l["day"], []).append(l)
+    for i in range(7):
+        d = monday + timedelta(days=i)
+        ls = by_day.get(tu.iso(d), [])
+        if not ls and i >= 5:
+            continue
+        parts.append("")
+        past = fm.NEW_LOOK and d < ctx.today
+        mark = "☑️" if past else "📅"
+        tail = " · сегодня" if d == ctx.today else ""
+        parts.append(f"{mark} <b>{tu.DAYS_FULL[i]}, {tu.fmt_dm(d)}</b>{tail}" + ("" if ls else " — пар нет"))
+        for l in ls:
+            parts.append("\n".join(_teacher_lesson_card(l)))
+    if not lessons:
+        parts.append("\nНа этой неделе пар в расписании нет.")
+    text = "\n".join(parts)
+    return Screen(text if len(text) <= fm.MAX_LEN else text[:fm.MAX_LEN - 20] + "\n…", rich=True)

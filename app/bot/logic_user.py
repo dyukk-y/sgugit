@@ -6,7 +6,7 @@ from datetime import datetime, date, timedelta
 
 from app import timeutil as tu
 from app.bot import logic_schedule as ls, logic_teacher
-from app.bot.core import Btn, Ctx, Kb, Out, Screen, b, daily_quota, home_btn, nav
+from app.bot.core import Btn, Ctx, Kb, Out, Screen, b, daily_quota, home_btn, label_btn, nav
 from app.db.repo import canonical_group_name, norm_group
 from app.services import format as fm
 from app.services.fio import validate_fio
@@ -530,6 +530,106 @@ async def notif_screen(ctx: Ctx) -> Screen:
     return Screen("\n".join(lines), kb)
 
 
+def _teacher_kb(ctx: Ctx, d: date | None) -> Kb:
+    """Кнопки под карточкой преподавателя: листание дней без ручного ввода даты."""
+    day_label = ls.day_label
+    day = d or ctx.today
+    prev_d, next_d = day - timedelta(days=1), day + timedelta(days=1)
+    tomorrow = ctx.today + timedelta(days=1)
+    return [
+        [Btn(f"‹ {day_label(prev_d)}", f"me:ft:{tu.iso(prev_d)}"), Btn("📆", f"me:ftc:{day:%Y-%m}"),
+         Btn(f"{day_label(next_d)} ›", f"me:ft:{tu.iso(next_d)}")],
+        [Btn("✓ Сегодня" if d == ctx.today else "Сегодня", f"me:ft:{tu.iso(ctx.today)}"),
+         Btn("✓ Завтра" if d == tomorrow else "Завтра", f"me:ft:{tu.iso(tomorrow)}"),
+         Btn("Неделя", f"me:ftw:{tu.iso(tu.monday_of(day))}")],
+        [Btn("🔎 Другой преподаватель", "me:findt")],
+        nav("m:home"),
+    ]
+
+
+async def _teacher_found(ctx: Ctx, query: str, d: date | None) -> Out:
+    from app.bot import logic_find
+
+    picks: list[tuple[str, str]] = []
+    scr = await logic_find.teacher_answer(ctx, query, d, picks)
+    data = {"query": query}
+    if picks:
+        # Однофамильцы: по кнопке с инициалами открываем нужного человека
+        data["picks"] = [q for _, q in picks]
+        scr.kb = [[Btn(label, f"me:ftp:{i}")] for i, (label, _) in enumerate(picks)]
+        scr.kb += [[Btn("🔎 Другой преподаватель", "me:findt")], nav("m:home")]
+    elif ctx.repo.flag("ui_new_teacher"):
+        scr.kb = _teacher_kb(ctx, d)
+    else:
+        scr.kb = [[Btn("📅 Расписание на сегодня", "me:ft:" + tu.iso(ctx.today))],
+                  [Btn("📆 Выбрать другую дату", f"me:ftc:{ctx.today:%Y-%m}")],
+                  [Btn("🔎 Другой преподаватель", "me:findt")], nav("m:home")]
+    return Out(screen=scr, state="me:findt_result", state_data=data)
+
+
+async def _teacher_nav(ctx: Ctx, act: str, arg: str) -> Out:
+    import calendar as cal
+    from app.bot import logic_find
+
+    state, data = await ctx.repo.get_state(ctx.uid)
+    query = str(data.get("query") or "") if state == "me:findt_result" else ""
+    if not query:
+        return Out(toast="Сначала найдите преподавателя", alert=True)
+    if act == "ftp":
+        picks = data.get("picks") or []
+        if not arg.isdigit() or int(arg) >= len(picks):
+            return Out(toast="Список устарел — найдите преподавателя заново", alert=True)
+        return await _teacher_found(ctx, picks[int(arg)], None)
+    if act == "findt_today":
+        return await _teacher_found(ctx, query, ctx.today)
+    if act == "ft":
+        try:
+            d = date.fromisoformat(arg)
+        except ValueError:
+            d = ctx.today
+        return await _teacher_found(ctx, query, d)
+    if act == "ftw":
+        try:
+            monday = tu.monday_of(date.fromisoformat(arg))
+        except ValueError:
+            monday = tu.monday_of(ctx.today)
+        scr = await logic_find.teacher_week(ctx, query, monday)
+        prev_w, next_w = monday - timedelta(days=7), monday + timedelta(days=7)
+        scr.kb = [[Btn(f"‹ {tu.fmt_dm(prev_w)}", f"me:ftw:{tu.iso(prev_w)}"),
+                   Btn(f"{tu.fmt_dm(next_w)} ›", f"me:ftw:{tu.iso(next_w)}")],
+                  [Btn(tu.DAYS_SHORT[i], f"me:ft:{tu.iso(monday + timedelta(days=i))}") for i in range(6)],
+                  [Btn("🔎 Другой преподаватель", "me:findt")], nav("m:home")]
+        return Out(screen=scr, state="me:findt_result", state_data=data)
+    # календарь месяца (и старая кнопка «Выбрать другую дату» из истории чата)
+    try:
+        y, m = (int(x) for x in arg.split("-"))
+        first = date(y, m, 1)
+    except (ValueError, TypeError):
+        first = ctx.today.replace(day=1)
+    last_day = cal.monthrange(first.year, first.month)[1]
+    last = first.replace(day=last_day)
+    surname, initials = logic_find._parse_query(query)
+    busy = {l["day"] for l in await ctx.repo.teacher_lessons(surname, initials, tu.iso(first), tu.iso(last))}
+    prev_m = (first - timedelta(days=1)).replace(day=1)
+    next_m = (last + timedelta(days=1))
+    kb: Kb = [[Btn("◀", f"me:ftc:{prev_m:%Y-%m}"), label_btn(f"{tu.MONTHS_NOM[first.month - 1]} {first.year}"),
+               Btn("▶", f"me:ftc:{next_m:%Y-%m}")],
+              [label_btn(x) for x in tu.DAYS_SHORT]]
+    row: list[Btn] = [label_btn(" ")] * first.weekday()
+    for dnum in range(1, last_day + 1):
+        d = first.replace(day=dnum)
+        text = f"{dnum}•" if tu.iso(d) in busy else str(dnum)
+        row.append(Btn(f"[{text}]" if d == ctx.today else text, f"me:ft:{tu.iso(d)}"))
+        if len(row) == 7:
+            kb.append(row)
+            row = []
+    if row:
+        kb.append(row + [label_btn(" ")] * (7 - len(row)))
+    kb.append([Btn("Сегодня", f"me:ft:{tu.iso(ctx.today)}"), home_btn()])
+    return Out(screen=Screen("<b>Выберите дату</b>\n• — в этот день у преподавателя есть пары", kb),
+               state="me:findt_result", state_data=data)
+
+
 async def on_cb_me(ctx: Ctx, parts: list[str]) -> Out:
     act = parts[0] if parts else "menu"
     repo = ctx.repo
@@ -626,23 +726,8 @@ async def on_cb_me(ctx: Ctx, parts: list[str]) -> Out:
     if act == "findt":
         return Out(screen=Screen("Напишите фамилию преподавателя (можно с инициалами): покажу, где он сейчас или где его найти.",
                                  [nav("m:home")]), state="me:findt", state_data={})
-    if act == "findt_today":
-        state, data = await repo.get_state(ctx.uid)
-        query = str(data.get("query") or "") if state == "me:findt_result" else ""
-        if not query:
-            return Out(toast="Сначала найдите преподавателя", alert=True)
-        from app.bot import logic_find
-        scr = await logic_find.teacher_answer(ctx, query, ctx.today)
-        scr.kb = [[Btn("📆 Другая дата", "me:findt_date")],
-                  [Btn("🔎 Другой преподаватель", "me:findt")], nav("m:home")]
-        return Out(screen=scr, state="me:findt_result", state_data={"query": query})
-    if act == "findt_date":
-        state, data = await repo.get_state(ctx.uid)
-        query = str(data.get("query") or "") if state == "me:findt_result" else ""
-        if not query:
-            return Out(toast="Сначала найдите преподавателя", alert=True)
-        return Out(screen=Screen("Введите дату в формате ДД.ММ.ГГГГ (например, 25.11.2026).",
-                                 [nav("m:home")]), state="me:findt_date", state_data={"query": query})
+    if act in ("findt_today", "findt_date", "ft", "ftw", "ftc", "ftp"):
+        return await _teacher_nav(ctx, act, parts[1] if len(parts) > 1 else "")
     if act == "ics":
         gid = ctx.user.get("group_id")
         if not gid:
@@ -782,8 +867,9 @@ async def on_text_me(ctx: Ctx, state: str, data: dict, text: str) -> Out:
             title = f"Группу «{fm.esc(text.strip()[:30])}» не нашёл. Может быть, вы имели в виду:"
             return Out(screen=Screen(title, kb), state="me:other", state_data={})
         return Out(screen=Screen("Выберите группу:", kb), clear_state=True)
-    if state == "me:findt":
-        from app.bot import logic_find
+    if state in ("me:findt", "me:findt_result", "me:findt_date"):
+        # После найденного преподавателя можно сразу написать другую фамилию —
+        # раньше такой текст проваливался в настройки.
         from app.services.nlu import extract_teacher
 
         known = await ctx.repo.known_surnames()
@@ -791,28 +877,7 @@ async def on_text_me(ctx: Ctx, state: str, data: dict, text: str) -> Out:
         if not query:
             words = text.split()
             query = " ".join(words[:2]).lower() if words else ""
-        scr = await logic_find.teacher_answer(ctx, query)
-        scr.kb = [[Btn("📅 Расписание на сегодня", "me:findt_today")],
-                  [Btn("📆 Выбрать другую дату", "me:findt_date")],
-                  [Btn("🔎 Другой преподаватель", "me:findt")], nav("m:home")]
-        return Out(screen=scr, state="me:findt_result", state_data={"query": query})
-    if state == "me:findt_date":
-        from datetime import date
-        raw = text.strip()
-        try:
-            selected = date.fromisoformat(raw) if len(raw) == 10 and raw[4] == "-" else datetime.strptime(raw, "%d.%m.%Y").date()
-        except (ValueError, TypeError):
-            return Out(screen=Screen("Не удалось распознать дату. Введите ДД.ММ.ГГГГ, например 25.11.2026.",
-                                     [nav("m:home")]), state=state, state_data=data)
-        from app.bot import logic_find
-        query = str(data.get("query") or "")
-        if not query:
-            return Out(screen=Screen("Не удалось определить преподавателя. Найдите его заново.", [nav("m:home")]), clear_state=True)
-        scr = await logic_find.teacher_answer(ctx, query, selected)
-        scr.kb = [[Btn("📅 Расписание на сегодня", "me:findt_today")],
-                  [Btn("📆 Выбрать другую дату", "me:findt_date")],
-                  [Btn("🔎 Другой преподаватель", "me:findt")], nav("m:home")]
-        return Out(screen=scr, state="me:findt_result", state_data={"query": query})
+        return await _teacher_found(ctx, query, None)
     if state == "me:fb":
         ticket_id = int(data.get("ticket_id") or 0)
         if not ticket_id:
