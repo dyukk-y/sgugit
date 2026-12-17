@@ -28,6 +28,9 @@ if REAL:
         async def make_request(self, bot, method, timeout=None):
             name = type(method).__name__
             self.calls.append((name, method))
+            if name == "GetChatMember":
+                from aiogram.types import ChatMemberMember
+                return ChatMemberMember.model_validate({"status": "member", "user": _user(int(method.user_id))})
             if name.startswith(("Send", "Edit")):
                 self.next_id += 1
                 chat_id = getattr(method, "chat_id", 0) or 0
@@ -178,6 +181,52 @@ class AiogramEndToEnd(unittest.TestCase):
             self.assertEqual(errors, [])
             alerts = [m.text for n, m in session.calls if n == "AnswerCallbackQuery" and getattr(m, "show_alert", False)]
             self.assertEqual(alerts, [])
+            await sim.db.close()
+        self.run_async(go())
+
+    def test_group_settings_are_shown_only_to_the_admin(self):
+        async def go():
+            sim, session, bot, dp = await self._app(consent="0")
+            await sim.register(100)
+            gid = (await sim.repo.search_groups("ис11"))[0]["id"]
+            cid = -100500
+            await sim.repo.upsert_chat(cid, "ИС-11", gid, 100)
+            chat = {"id": cid, "type": "supergroup", "title": "ИС-11"}
+            self.update_id += 1
+            await dp.feed_update(bot, Update.model_validate({"update_id": self.update_id, "message": {
+                "message_id": 0, "ephemeral_message_id": 7, "date": 1700000000, "chat": chat,
+                "from": _user(100), "text": "/settings"}}))
+            sent = session.last("SendMessage")
+            self.assertEqual(sent.ephemeral_message_parameters.receiver_user_id, 100)
+            # нажатие в эфемерной панели правится edit_ephemeral_message_text, а не обычным edit
+            self.update_id += 1
+            await dp.feed_update(bot, Update.model_validate({"update_id": self.update_id, "callback_query": {
+                "id": "77", "from": _user(100), "chat_instance": "y", "data": f"cs:{cid}:ev",
+                "message": {"message_id": 0, "ephemeral_message_id": 8, "date": 1700000000, "chat": chat,
+                            "text": "panel"}}}))
+            edit = session.last("EditEphemeral")
+            self.assertEqual(edit.ephemeral_message_id, 8)
+            self.assertEqual(edit.receiver_user_id, 100)
+            await sim.db.close()
+        self.run_async(go())
+
+    def test_group_settings_fall_back_to_public_when_switched_off(self):
+        async def go():
+            from app.bot import tg
+            sim, session, bot, dp = await self._app(consent="0")
+            await sim.register(100)
+            gid = (await sim.repo.search_groups("ис11"))[0]["id"]
+            await sim.repo.upsert_chat(-100501, "ИС-11", gid, 100)
+            tg.NEW_TG_FEATURES = False
+            try:
+                self.update_id += 1
+                await dp.feed_update(bot, Update.model_validate({"update_id": self.update_id, "message": {
+                    "message_id": 3, "date": 1700000000, "chat": {"id": -100501, "type": "supergroup", "title": "x"},
+                    "from": _user(100), "text": "/settings"}}))
+            finally:
+                tg.NEW_TG_FEATURES = True
+            sent = [m for n, m in session.calls if n.startswith("Send")][-1]
+            self.assertIsNone(getattr(sent, "ephemeral_message_parameters", None))
             await sim.db.close()
         self.run_async(go())
 

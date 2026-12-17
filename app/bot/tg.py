@@ -116,6 +116,11 @@ def _mobile_rows(kb: Kb) -> Kb:
 # Цвет, неактивные кнопки и «Скопировать» появились в новых версиях Bot API. Если в контейнере
 # окажется старая aiogram, поле просто не передаём — кнопка останется обычной, бот не упадёт.
 _BTN_FIELDS = set(getattr(InlineKeyboardButton, "model_fields", {}))
+try:
+    from aiogram.methods import SendMessage as _SendMessage
+    _SEND_FIELDS = set(_SendMessage.model_fields)
+except ImportError:  # заглушка aiogram в тестах
+    _SEND_FIELDS = set()
 # Общий выключатель из админки («Новые возможности Telegram»); выставляется при старте и по кнопке.
 NEW_TG_FEATURES = True
 
@@ -1842,7 +1847,41 @@ async def _send_chat_settings(app: App, message: Message, chat: dict | None) -> 
         await _reply_group(app, message, "Настройки доступны администраторам группы и пользователю, который добавил бота.", chat)
         return
     scr = await logic_chat.screen(app.repo, chat)
+    # Настройки видит только тот, кто их открыл; если Telegram не умеет — по-старому, всем.
+    if await _send_only_to(app, message, scr, message.from_user.id):
+        return
     await _send_screen_message(app.bot, message.chat.id, scr, reply_markup=to_markup(scr.kb))
+
+
+async def _send_only_to(app: App, message: Message, scr: Screen, receiver_id: int) -> bool:
+    """Эфемерное сообщение в группе: видно одному человеку. False — отправить не вышло."""
+    if not NEW_TG_FEATURES or "ephemeral_message_parameters" not in _SEND_FIELDS:
+        return False
+    from aiogram.types import EphemeralMessageParameters
+    params = EphemeralMessageParameters(receiver_user_id=receiver_id)
+    reply = message.as_reply_parameters(allow_sending_without_reply=True) if message.ephemeral_message_id else None
+    try:
+        await app.bot.send_message(message.chat.id, scr.text[:MAX_TEXT], reply_markup=to_markup(scr.kb),
+                                   parse_mode="HTML", reply_parameters=reply, ephemeral_message_parameters=params)
+        return True
+    except TelegramAPIError as e:
+        log.info("Эфемерное сообщение в чате %s не отправлено, отвечаем всем: %s", message.chat.id, e)
+        return False
+
+
+async def _edit_settings_panel(app: App, msg: Message, receiver_id: int, scr: Screen) -> bool:
+    """Панель настроек бывает обычной или эфемерной — у второй message_id = 0, правится отдельным методом."""
+    if not msg.ephemeral_message_id:
+        return await _edit(app, msg.chat.id, msg.message_id, scr)
+    try:
+        await app.bot.edit_ephemeral_message_text(
+            chat_id=msg.chat.id, receiver_user_id=receiver_id, ephemeral_message_id=msg.ephemeral_message_id,
+            text=scr.text[:MAX_TEXT], parse_mode="HTML", reply_markup=to_markup(scr.kb))
+        return True
+    except TelegramBadRequest as e:
+        return _is(e, "message is not modified")
+    except TelegramAPIError:
+        return False
 
 
 async def _chat_settings_action(app: App, cb: CallbackQuery) -> None:
@@ -1868,7 +1907,7 @@ async def _chat_settings_action(app: App, cb: CallbackQuery) -> None:
         return
     if parts[2] == "open":
         scr = await logic_chat.screen(app.repo, chat)
-        if not await _edit(app, cid, msg.message_id, scr):
+        if not await _edit_settings_panel(app, msg, cb.from_user.id, scr):
             log.warning("Не удалось обновить экран настроек чата %s", cid)
         return
     problem = await logic_chat.apply(app.repo, chat, user, parts[2])
@@ -1877,7 +1916,7 @@ async def _chat_settings_action(app: App, cb: CallbackQuery) -> None:
         return
     chat = await app.repo.get_chat(cid) or chat
     scr = await logic_chat.screen(app.repo, chat)
-    if not await _edit(app, cid, msg.message_id, scr):
+    if not await _edit_settings_panel(app, msg, cb.from_user.id, scr):
         log.warning("Не удалось обновить экран настроек чата %s", cid)
 
 
