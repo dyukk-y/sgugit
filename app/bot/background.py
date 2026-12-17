@@ -58,6 +58,13 @@ async def push_backup(app: tg.App, reason: str) -> None:
     repo, cfg = app.repo, app.cfg
     name, blob = await bk.make_backup(repo)
     try:
+        await bk.verify_backup(blob)
+    except ValueError as e:
+        # файл всё равно сохраняем и отправляем: частичная копия лучше никакой
+        log.error("Бэкап не прошёл проверку: %s", e)
+        await notify_super(app, f"⚠️ Свежий бэкап не прошёл проверку ({e}). Файл сохранён, но на него лучше не "
+                                "рассчитывать — проверьте логи и сделайте бэкап вручную.")
+    try:
         bk.save_local(cfg.backup_dir, name, blob, keep=72)
     except OSError:
         log.warning("Локальная копия бэкапа не сохранена")
@@ -75,7 +82,7 @@ async def push_backup(app: tg.App, reason: str) -> None:
             await app.bot.edit_message_media(
                 chat_id=cfg.superadmin_id, message_id=msg_id,
                 media=InputMediaDocument(media=BufferedInputFile(blob, filename=name), caption=caption))
-            await repo.set_setting("backup_history", json.dumps(history, ensure_ascii=False))
+            await _backup_delivered(repo, history)
             return
         except TelegramAPIError as e:
             # сообщение удалено или недоступно для правки — отправим новое и дальше будем править его
@@ -85,8 +92,50 @@ async def push_backup(app: tg.App, reason: str) -> None:
     except TelegramAPIError as e:
         log.warning("Бэкап не отправлен: %s", e)
         return
-    await repo.set_setting("backup_msg_id", str(sent.message_id))
-    await repo.set_setting("backup_history", json.dumps(history, ensure_ascii=False))
+    await repo.set_setting("backup_msg_id", str(sent.message_id), volatile=True)
+    await _backup_delivered(repo, history)
+
+
+async def _backup_delivered(repo, history: list[str]) -> None:
+    await repo.set_setting("backup_history", json.dumps(history, ensure_ascii=False), volatile=True)
+    await repo.set_setting("backup_last_ok", str(tu.now_ts()), volatile=True)
+
+
+BACKUP_STALE_SEC = 26 * 3600
+BACKUP_ALERT_EVERY_SEC = 6 * 3600
+
+
+async def check_backup_age(app: tg.App, now: int | None = None) -> bool:
+    """Если бэкап давно не доходил до админа — сказать об этом, но не чаще раза в 6 часов."""
+    repo = app.repo
+    current = tu.now_ts() if now is None else now
+    last_ok = int(repo.setting("backup_last_ok") or 0)
+    if not last_ok or current - last_ok < BACKUP_STALE_SEC:
+        return False
+    if current - int(repo.setting("backup_stale_alert") or 0) < BACKUP_ALERT_EVERY_SEC:
+        return False
+    await repo.set_setting("backup_stale_alert", str(current), volatile=True)
+    hours = (current - last_ok) // 3600
+    await notify_super(app, f"⚠️ Бэкап не доходит уже {hours} ч. Проверьте, что бот может писать вам, "
+                            "и сделайте копию вручную: /admin → Бэкапы.")
+    return True
+
+
+async def check_integrity(app: tg.App) -> str | None:
+    """Раз в неделю спрашиваем у SQLite, всё ли с файлом базы в порядке. Только чтение."""
+    repo = app.repo
+    if repo.db.kind != "sqlite":
+        return None
+    year, week, _ = tu.today().isocalendar()
+    if not await repo.first_time(f"integrity:{year}-{week}"):
+        return None
+    rows = await repo.db.fetchall("PRAGMA integrity_check")
+    verdict = "; ".join(str(next(iter(r.values()))) for r in rows[:5]) or "нет ответа"
+    if verdict != "ok":
+        log.error("PRAGMA integrity_check: %s", verdict)
+        await notify_super(app, "⚠️ Проверка целостности базы нашла проблемы: " + verdict[:500] +
+                                "\nНичего не удаляйте и сделайте бэкап: /admin → Бэкапы.")
+    return verdict
 
 
 CLEANUP_RETRY_SEC = 300
@@ -225,6 +274,8 @@ def start_all(app: tg.App, sync: SyncService, directory: DirectorySync, notifier
     async def housekeeping_job() -> None:
         await repo.cleanup_notif_log()
         await repo.purge_old()
+        await check_backup_age(app)
+        await check_integrity(app)
 
     specs = [
         ("sync", cfg.sync_interval_min * 60, sync_job, 0),

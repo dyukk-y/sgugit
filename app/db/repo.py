@@ -117,9 +117,11 @@ class Repo:
         except ValueError:
             return int(DEFAULT_SETTINGS.get(key, "0") or 0)
 
-    async def set_setting(self, key: str, value: str) -> None:
+    async def set_setting(self, key: str, value: str, *, volatile: bool = False) -> None:
+        # volatile — служебные отметки (время бэкапа и т.п.), ради них не стоит делать новый бэкап
         await self.db.execute(
-            "INSERT INTO settings (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v", key, value)
+            "INSERT INTO settings (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v", key, value,
+            volatile=volatile)
         self._settings[key] = value
 
     async def get_meta(self, key: str) -> str | None:
@@ -1569,6 +1571,11 @@ class Repo:
         await self.purge_pending()
         await self.db.execute("DELETE FROM lessons WHERE day < ?", iso(local_today() - timedelta(days=150)),
                               volatile=True)
+        # Счётчики сообщений копятся быстрее всего, а смотрят их только за последнюю неделю.
+        # События про чаты (кто и когда добавил бота) и audit не трогаем: они нужны карточкам
+        # в админке, а в audit ещё и ручные подтверждения ФИО для автопроверки.
+        await self.db.execute("DELETE FROM analytics_events WHERE event IN ('command', 'callback', 'message', 'unanswered') AND created_at < ?",
+                              now_ts() - 180 * 86400, volatile=True)
 
     # ---- стоп-листы ФИО ----
     async def add_stopword(self, word: str, kind: str) -> None:
@@ -1592,11 +1599,15 @@ class Repo:
     # ================= бэкап =================
     async def dump(self) -> dict:
         tables: dict[str, list[dict]] = {}
-        for name in TABLES:
-            if name == "meta":
-                continue
-            tables[name] = await self.db.fetchall(f"SELECT * FROM {name}")
+        async with self.db.snapshot() as t:
+            for name in TABLES:
+                if name == "meta":
+                    continue
+                tables[name] = await t.fetchall(f"SELECT * FROM {name}")
         return {"format": 1, "created": now_ts(), "tables": tables}
+
+    async def table_counts(self) -> dict[str, int]:
+        return {name: await self.count(name) for name in TABLES if name != "meta"}
 
     async def restore(self, data: dict) -> dict[str, int]:
         if data.get("format") != 1 or "tables" not in data:
@@ -1610,12 +1621,17 @@ class Repo:
                 await t.execute(f"DELETE FROM {name}")
                 rows = tables[name]
                 counts[name] = len(rows)
+                # строки одной таблицы почти всегда с одинаковым набором колонок —
+                # вставляем пачками, иначе восстановление большой базы тянется минутами
+                batches: dict[tuple[str, ...], list[list]] = {}
                 for row in rows:
-                    cols = list(row.keys())
+                    cols = tuple(row.keys())
+                    batches.setdefault(cols, []).append([row[c] for c in cols])
+                for cols, values in batches.items():
                     if not all(re.fullmatch(r"[a-z_]+", c) for c in cols):
                         raise ValueError("Недопустимое имя колонки в бэкапе")
                     sql = f"INSERT INTO {name} ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})"
-                    await t.execute(sql, [row[c] for c in cols])
+                    await t.executemany(sql, values)
             if self.db.kind == "pg":
                 for name in SERIAL_TABLES:
                     await t.execute(

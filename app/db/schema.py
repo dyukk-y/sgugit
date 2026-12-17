@@ -11,11 +11,11 @@ TABLES = [
     "meta", "settings", "groups", "users", "lessons", "teachers", "ratings", "homework",
     "hw_done", "head_requests", "chats", "audit", "notif_log", "stopwords", "aliases", "snapshots",
     "staff", "units", "pending_questions", "support_messages", "support_tickets", "scheduled_deletions",
-    "pinned_messages", "group_schedule_changes", "persistent_schedule_rules", "persistent_schedule_transfers", "teacher_accounts", "teacher_rating_scores", "teacher_rating_comments", "teacher_reviews", "teacher_review_reactions", "teacher_review_replies", "session_events",
+    "pinned_messages", "group_schedule_changes", "persistent_schedule_rules", "persistent_schedule_transfers", "teacher_accounts", "teacher_rating_scores", "teacher_rating_comments", "teacher_reviews", "teacher_review_reactions", "teacher_review_replies", "session_events", "analytics_events",
 ]
 # таблицы с автоинкрементным id (нужны для сброса последовательностей в PostgreSQL)
 SERIAL_TABLES = ["groups", "lessons", "teachers", "homework", "head_requests", "audit", "snapshots", "staff", "units",
-                 "pending_questions", "support_messages", "support_tickets", "scheduled_deletions", "pinned_messages", "group_schedule_changes", "persistent_schedule_rules", "persistent_schedule_transfers", "teacher_reviews", "teacher_review_replies", "session_events"]
+                 "pending_questions", "support_messages", "support_tickets", "scheduled_deletions", "pinned_messages", "group_schedule_changes", "persistent_schedule_rules", "persistent_schedule_transfers", "teacher_reviews", "teacher_review_replies", "session_events", "analytics_events"]
 
 _V1 = [
     "CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)",

@@ -154,6 +154,26 @@ class Database:
                     self.dirty = True
 
     @asynccontextmanager
+    async def snapshot(self) -> AsyncIterator[Any]:
+        """Согласованное чтение нескольких таблиц сразу — нужно бэкапу.
+
+        Обычный tx() помечает базу изменённой, а это чтение: из-за такой пометки
+        часовой бэкап срабатывал бы сам от себя.
+        """
+        if self.kind == "sqlite":
+            async with self._lock:
+                c = _SqliteConn(self._raw)  # type: ignore[arg-type]
+                await c.execute("BEGIN")
+                try:
+                    yield c
+                finally:
+                    await c.execute("COMMIT")
+        else:
+            async with self._pool.acquire() as raw:
+                async with raw.transaction(isolation="repeatable_read", readonly=True):
+                    yield _PgConn(raw)
+
+    @asynccontextmanager
     async def _conn(self) -> AsyncIterator[Any]:
         if self.kind == "sqlite":
             async with self._lock:

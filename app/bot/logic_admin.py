@@ -32,6 +32,26 @@ INT_SETTINGS = {
 _RESTORE: dict[int, dict] = {}
 
 
+async def _keep_safety_copy(ctx: Ctx, name: str, blob: bytes) -> bool:
+    """Кладёт копию на диск и отправляет админу. Достаточно, чтобы сработал хотя бы один способ."""
+    ok = False
+    try:
+        bk.save_local(ctx.cfg.backup_dir, name, blob, keep=72)
+        ok = True
+    except OSError:
+        log.warning("Страховочная копия перед восстановлением не записана на диск")
+    bot = ctx.services.get("bot")
+    if bot is not None:
+        from aiogram.types import BufferedInputFile
+        try:
+            await bot.send_document(ctx.uid, BufferedInputFile(blob, filename=name),
+                                    caption="💾 Копия базы перед восстановлением")
+            ok = True
+        except Exception:  # noqa: BLE001 — сеть/Telegram; копия на диске всё равно может быть
+            log.warning("Страховочная копия не отправлена админу", exc_info=True)
+    return ok
+
+
 def _deny() -> Out:
     return Out(toast="Недоступно", alert=True)
 
@@ -1187,13 +1207,24 @@ async def on_cb(ctx: Ctx, parts: list[str]) -> Out:
         dump = _RESTORE.pop(ctx.uid, None)
         if not dump:
             return Out(toast="Файл устарел, загрузите заново", alert=True)
+        # Страховка: снимок текущей базы до замены. Если файл окажется не тем,
+        # можно вернуть всё как было. Без копии восстановление не запускаем.
+        safety_name, safety_blob = await bk.make_backup(repo)
+        safety_name = safety_name.replace(".json.gz", "-before-restore.json.gz")
+        saved = await _keep_safety_copy(ctx, safety_name, safety_blob)
+        if not saved:
+            _RESTORE[ctx.uid] = dump
+            return Out(screen=Screen("Не удалось сохранить страховочную копию текущей базы, поэтому восстановление "
+                                     "не запускал. Данные не изменены.", [nav("ad:bk")]), clear_state=True)
         try:
             counts = await repo.restore(dump)
         except Exception as e:  # откат транзакции уже произошёл, данные не тронуты
             return Out(screen=Screen(f"Не удалось восстановить: {fm.esc(str(e)[:200])}\nТекущие данные не изменены.",
                                      [nav("ad:bk")]), clear_state=True)
-        await repo.audit(ctx.uid, "restore", str(sum(counts.values())))
-        return Out(screen=Screen(f"Восстановлено записей: {sum(counts.values())} ✅", [nav("ad:bk")]), clear_state=True)
+        await repo.audit(ctx.uid, "restore", f"{sum(counts.values())}; страховка {safety_name}")
+        return Out(screen=Screen(f"Восстановлено записей: {sum(counts.values())} ✅\n"
+                                 f"Копия базы до восстановления: <code>{fm.esc(safety_name)}</code> — "
+                                 "файл выше и на сервере.", [nav("ad:bk")]), clear_state=True)
     if act == "ex":
         if not _need(ctx, sup=True):
             return _deny()
@@ -1640,9 +1671,12 @@ async def on_document(ctx: Ctx, state: str, filename: str, data: bytes) -> Out:
         except ValueError as e:
             return Out(screen=Screen(fm.esc(str(e)), [nav("ad:bk")]), state="ad:restore", state_data={})
         _RESTORE[ctx.uid] = dump
-        n = sum(len(v) for v in dump["tables"].values())
         when = datetime.fromtimestamp(int(dump.get("created", 0)), tu.tz()).strftime("%d.%m.%Y %H:%M")
+        lines, shrinks = bk.diff_lines(await repo.table_counts(), bk.file_counts(dump))
+        text = [f"<b>Бэкап от {when}</b>", "Сейчас → в файле:", *lines, ""]
+        if shrinks:
+            text.append("🔻 <b>Данных станет заметно меньше.</b> Убедитесь, что это нужный файл.")
+        text.append("Перед заменой бот сохранит копию текущей базы и пришлёт её вам. Продолжить?")
         kb = [[Btn("⚠️ Да, заменить все данные", "ad:bky")], [Btn("Отмена", "ad:bk")]]
-        return Out(screen=Screen(f"Бэкап от {when}, записей: {n}.\nВсе текущие данные будут заменены. Продолжить?", kb),
-                   state="ad:restore_confirm", state_data={})
+        return Out(screen=Screen("\n".join(text), kb), state="ad:restore_confirm", state_data={})
     return Out(toast="Сейчас файл не нужен", alert=True)
