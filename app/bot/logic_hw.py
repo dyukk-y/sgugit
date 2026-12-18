@@ -282,7 +282,8 @@ async def capture_group_assignment(ctx: Ctx, gid: int, text: str, author_id: int
             "INSERT INTO homework (group_id, subject, lesson_day, text, due_day, author_id, status, created_at, media_file_id, media_type, media_name) "
             "VALUES (?, ?, ?, ?, ?, ?, 'approved', ?, NULL, NULL, NULL)",
             (gid, subject, lesson_day, phrase.text, due_day, author_id, now))
-    return {"duplicate": False, "id": hid, "subject": subject, "lesson_day": lesson_day, "due_day": due_day}
+    return {"duplicate": False, "id": hid, "subject": subject, "lesson_day": lesson_day, "due_day": due_day,
+            "text": phrase.text}
 
 
 async def quick_add(ctx: Ctx, phrase: HwPhrase) -> Out:

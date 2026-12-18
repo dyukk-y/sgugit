@@ -230,6 +230,102 @@ class AiogramEndToEnd(unittest.TestCase):
             await sim.db.close()
         self.run_async(go())
 
+    def test_group_chat_reacts_only_to_statements(self):
+        """Чат группы: вопросы и слухи — тишина; задание — запись с кнопкой «✖ Не задание»."""
+        async def go():
+            from datetime import timedelta
+            from app import timeutil as tu
+            from app.models import LessonRec
+
+            sim, session, bot, dp = await self._app(consent="0")
+            await sim.register(100)
+            gid = (await sim.repo.search_groups("ис11"))[0]["id"]
+            d1, d2 = (tu.iso(tu.today() + timedelta(days=i)) for i in (1, 2))
+            await sim.repo.apply_lessons([
+                LessonRec("ИС-11", d1, 1, "08:30", "10:05", "Экология", "Сидоров С. С.", "101", "лекция"),
+                LessonRec("ИС-11", d2, 2, "10:15", "11:50", "Маркшейдерия", "Крылов А. А.", "301", "практика"),
+                LessonRec("ИС-11", d2, 4, "15:45", "17:20", "Геодезия", "Крылов А. А.", "400", "практика"),
+            ], manual=False)
+            cid = -100777
+            await sim.repo.upsert_chat(cid, "ИС-11", gid, 100)
+            await sim.repo.update_chat(cid, autodelete_min=0)
+            chat = {"id": cid, "type": "supergroup", "title": "ИС-11"}
+            self.assertTrue(sim.repo.flag("group_strict_nlu"))
+
+            async def say(uid, text):
+                before = len(session.calls)
+                self.update_id += 1
+                await dp.feed_update(bot, Update.model_validate({"update_id": self.update_id, "message": {
+                    "message_id": self.update_id, "date": 1700000000, "chat": chat,
+                    "from": _user(uid), "text": text}}))
+                return [m for n, m in session.calls[before:] if n == "SendMessage"]
+
+            async def press(uid, data):
+                before = len(session.calls)
+                self.update_id += 1
+                await dp.feed_update(bot, Update.model_validate({"update_id": self.update_id, "callback_query": {
+                    "id": str(self.update_id), "from": _user(uid), "chat_instance": "z", "data": data,
+                    "message": {"message_id": 900, "date": 1700000000, "chat": chat, "text": "📝"}}}))
+                return session.calls[before:]
+
+            async def homework():
+                return await sim.db.fetchall(
+                    "SELECT * FROM homework WHERE group_id = ? AND status <> 'deleted'", gid)
+
+            # Фразы со скриншотов, вопросы, слухи, просьбы — бот молчит.
+            # Пишут разные участники: у одного человека сработал бы антиспам.
+            for i, text in enumerate(["Это Дрон который сказал давайте про консумерты а задали поо экологические факторы",
+                         "Это который на третьем курсе будет вести маркшейдерию",
+                         "маркшейдерию перенесли?", "Маркшейдерию перенесли или нет",
+                         "экологию вроде отменили", "по экологии задали?", "скиньте дз по экологии",
+                         "Маркшейдерию не перенесли", "Говорят маркшейдерии не будет"]):
+                with self.subTest(text=text):
+                    self.assertEqual(await say(400 + i, text), [])
+            self.assertEqual(await homework(), [])
+            self.assertIsNone(await sim.db.fetchone("SELECT id FROM group_schedule_changes"))
+
+            # Явное задание: запись, цитата и кнопка «✖ Не задание».
+            [sent] = await say(200, "Дз по экологии: доклад про экологические факторы")
+            self.assertIn("Записал задание", sent.text)
+            self.assertIn("«доклад про экологические факторы»", sent.text)
+            [hw] = await homework()
+            [button] = self._buttons(sent)
+            self.assertEqual((button.text, button.callback_data), ("✖ Не задание", f"ghw:no:{hw['id']}"))
+            sent.reply_markup.model_dump_json(exclude_none=True)
+
+            # Посторонний не может убрать запись, мусорные данные игнорируются.
+            calls = await press(300, f"ghw:no:{hw['id']}")
+            self.assertTrue(any(n == "AnswerCallbackQuery" and m.show_alert for n, m in calls))
+            await press(200, "ghw:no:abc"); await press(200, "ghw:no:999999")
+            self.assertEqual(len(await homework()), 1)
+            # Автор убирает одним нажатием; повторное нажатие безопасно.
+            calls = await press(200, f"ghw:no:{hw['id']}")
+            self.assertEqual(await homework(), [])
+            edit = next(m for n, m in calls if n == "EditMessageText")
+            self.assertIn("Убрал запись", edit.text)
+            self.assertIsNotNone(await sim.db.fetchone("SELECT id FROM audit WHERE action = 'hw_delete'"))
+            calls = await press(200, f"ghw:no:{hw['id']}")
+            self.assertFalse(any(n == "EditMessageText" for n, _ in calls))
+
+            # Главный админ бота может убрать чужую запись.
+            await say(200, "По экологии задали реферат на 10 страниц")
+            [hw2] = await homework()
+            await press(1, f"ghw:no:{hw2['id']}")
+            self.assertEqual(await homework(), [])
+
+            # Явный перенос с номером пары — предложение с кнопками для админов чата.
+            [sent] = await say(201, "Маркшейдерию перенесли на 4 пару")
+            self.assertIn("перенести «Маркшейдерия»", sent.text)
+            self.assertTrue(self._buttons(sent)[0].callback_data.startswith("gsc:ok:"))
+
+            # Выключатель в админке возвращает прежнее поведение.
+            await sim.repo.set_setting("group_strict_nlu", "0")
+            [sent] = await say(200, "Это Дрон который сказал давайте про консумерты а задали поо экологические факторы")
+            self.assertIn("Записал задание по предмету <b>Экология</b>", sent.text)
+            self.assertFalse(self._buttons(sent))
+            await sim.db.close()
+        self.run_async(go())
+
 
 if __name__ == "__main__":
     unittest.main()

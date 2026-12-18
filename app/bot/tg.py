@@ -1369,6 +1369,42 @@ def build_router(app: App) -> Router:
         await _safe_answer(cb, "Готово")
 
 
+    @r.callback_query(F.data.startswith("ghw:"))
+    async def group_homework_undo_cb(cb: CallbackQuery) -> None:
+        """«✖ Не задание»: убрать запись, которую бот ошибочно сделал из сообщения в чате."""
+        msg = cb.message
+        if cb.data is None or not isinstance(msg, Message) or msg.chat.type not in ("group", "supergroup"):
+            await _safe_answer(cb)
+            return
+        parts = cb.data.split(":")
+        if len(parts) != 3 or parts[1] != "no" or not parts[2].isdigit():
+            await _safe_answer(cb)
+            return
+        hid = int(parts[2])
+        chat = await app.repo.get_chat(msg.chat.id)
+        hw = await app.repo.get_hw(hid)
+        if not chat or not hw or hw.get("group_id") != chat.get("group_id"):
+            await _safe_answer(cb, "Запись не найдена", True)
+            return
+        if hw.get("status") == "deleted":
+            await _safe_answer(cb, "Запись уже убрана", True)
+            return
+        uid = cb.from_user.id
+        if hw.get("author_id") != uid and uid != app.cfg.superadmin_id:
+            user = await app.repo.get_user(uid)
+            tg_admin = await _is_tg_admin(app, msg.chat.id, uid)
+            if not logic_chat.can_manage(user, chat, app.cfg.superadmin_id, tg_admin):
+                await _safe_answer(cb, "Убрать запись может автор сообщения или администратор чата", True)
+                return
+        await app.repo.set_hw_status(hid, "deleted", uid)
+        await app.repo.audit(uid, "hw_delete", f"{hid} chat")
+        text = f"🗑 Убрал запись по предмету «{fm.esc(hw.get('subject') or '')}»: это было не задание."
+        try:
+            await msg.edit_text(text, reply_markup=None)
+        except TelegramAPIError:
+            pass
+        await _safe_answer(cb, "Убрал")
+
     @r.callback_query(F.data.startswith("cs:"))
     async def chat_settings_cb(cb: CallbackQuery) -> None:
         # Панель групповых настроек открывается из лички: там тоже нельзя обходить регистрацию.
@@ -1654,9 +1690,20 @@ def build_router(app: App) -> Router:
                        if captured.get("due_day") else "")
                 lesson = (f" · к паре {tu.fmt_date(tu.parse_iso(captured['lesson_day']))}"
                           if captured.get("lesson_day") else "")
-                await _reply_group(app, message,
-                    f"📝 Записал задание по предмету <b>{fm.esc(captured['subject'])}</b>{due}{lesson}. "
-                    "Оно появится в разделе «Задания» и рядом с соответствующей парой.", chat)
+                if app.repo.flag("group_strict_nlu") and captured.get("id"):
+                    # Показываем, что именно записано, и даём убрать ошибочную запись одной кнопкой.
+                    snippet = " ".join(str(captured.get("text") or "").split())
+                    snippet = snippet if len(snippet) <= 90 else snippet[:89].rstrip() + "…"
+                    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+                        text="✖ Не задание", callback_data=f"ghw:no:{captured['id']}")]])
+                    await _reply_group(app, message,
+                        f"📝 Записал задание по предмету <b>{fm.esc(captured['subject'])}</b>{due}{lesson}:\n"
+                        f"«{fm.esc(snippet)}»\n"
+                        "Оно появится в разделе «Задания» и рядом с парой.", chat, reply_markup=kb)
+                else:
+                    await _reply_group(app, message,
+                        f"📝 Записал задание по предмету <b>{fm.esc(captured['subject'])}</b>{due}{lesson}. "
+                        "Оно появится в разделе «Задания» и рядом с соответствующей парой.", chat)
             # Одно сообщение не должно одновременно создавать задание и запускать
             # распознавание вопроса/изменения расписания.
             return
@@ -1764,7 +1811,8 @@ async def _safe_answer(cb: CallbackQuery, text: str | None = None, alert: bool =
 
 
 async def _reply_group(app: App, message: Message, text: str, chat: dict | None,
-                      auto_delete: bool = True, rich: bool = False) -> Message | None:
+                      auto_delete: bool = True, rich: bool = False,
+                      reply_markup: InlineKeyboardMarkup | None = None) -> Message | None:
     try:
         if rich:
             try:
@@ -1772,6 +1820,8 @@ async def _reply_group(app: App, message: Message, text: str, chat: dict | None,
             except TelegramAPIError as e:
                 log.debug("Rich reply недоступен, используем обычный текст: %s", e)
                 sent = await message.reply(text[:MAX_TEXT], parse_mode="HTML")
+        elif reply_markup is not None:
+            sent = await message.reply(text[:MAX_TEXT], parse_mode="HTML", reply_markup=reply_markup)
         else:
             sent = await message.reply(text[:MAX_TEXT], parse_mode="HTML")
     except TelegramBadRequest as e:
