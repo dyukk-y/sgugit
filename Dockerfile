@@ -24,6 +24,9 @@ COPY miniapp/public ./miniapp/public
 # Виджет iPhone: бот раздаёт этот файл по адресу /w/w.js
 COPY widgets/iphone/sgugit-widget.js ./widgets/iphone/sgugit-widget.js
 COPY widgets/iphone/preview.jpg ./widgets/iphone/preview.jpg
+# Виджет Android: бот присылает приложение файлом (исходники — widgets/android)
+COPY widgets/android/sgugit-widget.apk ./widgets/android/sgugit-widget.apk
+COPY widgets/android/preview.jpg ./widgets/android/preview.jpg
 COPY data/group_url_candidates.json ./data/group_url_candidates.json
 RUN mkdir -p /app/data/backups
 

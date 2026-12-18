@@ -72,17 +72,6 @@ class SettingsButtonTests(unittest.TestCase):
             await s.db.close()
         run(go())
 
-    def test_android_is_in_development_popup(self):
-        async def go():
-            s = await Sim().setup(); await s.register(100)
-            out = await do(s, 100, callback="me:wg:and")
-            self.assertTrue(out.alert)
-            self.assertIn("в разработке", out.toast)
-            self.assertIsNone(out.screen)                      # экран выбора остаётся на месте
-            self.assertLessEqual(len(out.toast), 200)          # лимит всплывающего окна Telegram
-            await s.db.close()
-        run(go())
-
     def test_without_server_address_feature_explains_itself(self):
         async def go():
             s = await Sim().setup(); await s.register(100)
@@ -91,6 +80,110 @@ class SettingsButtonTests(unittest.TestCase):
             self.assertIn("недоступен", out.toast)
             await s.db.close()
         run(go())
+
+
+def android_token(code: str) -> str:
+    return code.rsplit("&k=", 1)[1]
+
+
+class AndroidInstructionTests(unittest.TestCase):
+    def test_instruction_has_download_copy_and_personal_code(self):
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            out = await do(s, 100, callback="me:wg:and")
+            text = texts(out)
+            for step in ("1. Скачайте приложение", "2. Установите его", "3. Подключите расписание",
+                         "4. Добавьте виджет"):
+                self.assertIn(step, text)
+            self.assertIn("me:wg:apk", datas(out))
+            code = copied(out)
+            self.assertEqual(code, f"sgugitbot://link?u=https%3A%2F%2Fexample.com&k={android_token(code)}")
+            token = android_token(code)
+            self.assertTrue(widget.TOKEN_RE.fullmatch(token))
+            self.assertEqual(int((await s.repo.widget_owner(token))["user_id"]), 100)
+            self.assertNotIn(token, text)
+            self.assertIn("me:wg", datas(out))
+            # Один ключ на человека: iPhone и Android показывают одно расписание по одному коду.
+            ios = token_of(copied(await do(s, 100, callback="me:wg:ios")))
+            self.assertEqual(ios, token)
+            await s.db.close()
+        run(go())
+
+    def test_apk_is_sent_as_file_with_checksum(self):
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            out = await do(s, 100, callback="me:wg:apk")
+            name, blob, caption = out.file
+            self.assertEqual(name, widget.APK_NAME)
+            self.assertTrue(name.endswith(".apk"))
+            self.assertEqual(blob[:2], b"PK")                   # APK — это zip
+            import hashlib
+            self.assertIn(hashlib.sha256(blob).hexdigest(), caption)
+            self.assertLessEqual(len(caption), 1024)
+            await s.db.close()
+        run(go())
+
+    def test_apk_missing_is_explained(self):
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            orig = widget.APK_PATH
+            widget.APK_PATH = orig.with_name("нет-такого.apk")
+            try:
+                out = await do(s, 100, callback="me:wg:apk")
+            finally:
+                widget.APK_PATH = orig
+            self.assertTrue(out.alert)
+            self.assertIsNone(out.file)
+            await s.db.close()
+        run(go())
+
+    def test_preview_and_text_code_return_to_android(self):
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            self.assertIn("me:wg:look:and", datas(await do(s, 100, callback="me:wg:and")))
+            out = await do(s, 100, callback="me:wg:look:and")
+            self.assertEqual(out.screen.photo_path, str(widget.ANDROID_PREVIEW_PATH))
+            self.assertTrue(widget.ANDROID_PREVIEW_PATH.is_file())
+            self.assertLessEqual(len(texts(out)), 1024)
+            self.assertIn("me:wg:and", datas(out))
+            code = copied(await do(s, 100, callback="me:wg:and"))
+            out = await do(s, 100, callback="me:wg:txt:and")
+            self.assertIn(code, texts(out).replace("&amp;", "&"))
+            self.assertIn("me:wg:and", datas(out))
+            await s.db.close()
+        run(go())
+
+    def test_new_code_stays_on_android_screen(self):
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            old = android_token(copied(await do(s, 100, callback="me:wg:and")))
+            out = await do(s, 100, callback="me:wg:new:and")
+            self.assertIn("me:wg:new:y:and", datas(out))
+            self.assertIn("me:wg:and", datas(out))              # «Отмена» — обратно к Android
+            self.assertIsNotNone(await s.repo.widget_owner(old))
+            out = await do(s, 100, callback="me:wg:new:y:and")
+            new = android_token(copied(out))
+            self.assertNotEqual(new, old)
+            self.assertIn("me:wg:apk", datas(out))
+            self.assertIsNone(await s.repo.widget_owner(old))
+            await s.db.close()
+        run(go())
+
+    def test_start_link_from_app_opens_android_screen(self):
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            out = await do(s, 100, command="start", args="wa")
+            self.assertIn("me:wg:apk", datas(out))
+            # Новичку — обычная регистрация: виджету нужна группа.
+            out = await do(s, 300, command="start", args="wa")
+            self.assertNotIn("me:wg:apk", datas(out))
+            await s.db.close()
+        run(go())
+
+    def test_code_format_matches_app_parser(self):
+        code = widget.android_code("AbCdEfGh_123-xyz", "https://bot.example.com:8443")
+        self.assertEqual(code, "sgugitbot://link?u=https%3A%2F%2Fbot.example.com%3A8443&k=AbCdEfGh_123-xyz")
+        self.assertLessEqual(len(widget.android_code("a" * 16, "https://" + "x" * 150 + ".example.com")), 256)
 
 
 class IphoneInstructionTests(unittest.TestCase):

@@ -1,0 +1,217 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/scroll"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true"
+    android:clipToPadding="false">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <!-- Шапка: живая топокарта (тот же рельеф, что на виджете) и подпись бота -->
+        <FrameLayout
+            android:id="@+id/header"
+            android:layout_width="match_parent"
+            android:layout_height="236dp">
+
+            <ImageView
+                android:id="@+id/relief"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="fitXY"
+                android:importantForAccessibility="no" />
+
+            <LinearLayout
+                android:id="@+id/brand"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="24dp"
+                android:layout_marginTop="20dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:background="@drawable/oval"
+                    android:clipToOutline="true"
+                    android:scaleType="centerCrop"
+                    android:src="@drawable/bot_avatar"
+                    android:importantForAccessibility="no" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="9dp"
+                    android:text="@string/bot"
+                    android:textColor="@color/brand"
+                    android:textSize="15sp"
+                    android:fontFamily="sans-serif-medium" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|start"
+                android:layout_marginStart="24dp"
+                android:layout_marginBottom="14dp"
+                android:text="@string/hero_title"
+                android:textColor="@color/ink"
+                android:textSize="31sp"
+                android:fontFamily="sans-serif"
+                android:textStyle="bold"
+                android:lineSpacingMultiplier="1.02"
+                android:letterSpacing="-0.015" />
+        </FrameLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingStart="24dp"
+            android:paddingEnd="24dp"
+            android:paddingBottom="32dp">
+
+            <TextView
+                style="@style/Body"
+                android:layout_marginTop="6dp"
+                android:text="@string/lead"
+                android:textSize="16sp" />
+
+            <!-- Предпросмотр: настоящий рендер виджета -->
+            <ImageView
+                android:id="@+id/preview"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="22dp"
+                android:adjustViewBounds="true"
+                android:background="@drawable/preview_frame"
+                android:clipToOutline="true"
+                android:elevation="3dp"
+                android:scaleType="fitCenter" />
+
+            <TextView
+                android:id="@+id/preview_caption"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:gravity="center_horizontal"
+                android:textColor="@color/ink3"
+                android:textSize="13sp" />
+
+            <!-- Не подключено: три шага -->
+            <LinearLayout
+                android:id="@+id/setup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <LinearLayout style="@style/Step">
+                    <TextView style="@style/StepNum" android:text="1" />
+                    <LinearLayout android:layout_width="0dp" android:layout_weight="1"
+                        android:layout_height="wrap_content" android:orientation="vertical">
+                        <TextView style="@style/StepTitle" android:text="@string/step1_title" />
+                        <TextView style="@style/Body" android:text="@string/step1_text" />
+                        <Button android:id="@+id/open_bot" style="@style/Btn.Secondary" android:text="@string/open_bot" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout style="@style/Step">
+                    <TextView style="@style/StepNum" android:text="2" />
+                    <LinearLayout android:layout_width="0dp" android:layout_weight="1"
+                        android:layout_height="wrap_content" android:orientation="vertical">
+                        <TextView style="@style/StepTitle" android:text="@string/step2_title" />
+                        <TextView style="@style/Body" android:text="@string/step2_text" />
+                        <TextView
+                            android:id="@+id/clip_hint"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:background="@drawable/card"
+                            android:padding="12dp"
+                            android:text="@string/clip_hint"
+                            android:textColor="@color/ink2"
+                            android:textSize="14sp"
+                            android:visibility="gone" />
+                        <Button android:id="@+id/paste" style="@style/Btn.Primary" android:text="@string/paste" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout style="@style/Step">
+                    <TextView style="@style/StepNum" android:text="3" />
+                    <LinearLayout android:layout_width="0dp" android:layout_weight="1"
+                        android:layout_height="wrap_content" android:orientation="vertical">
+                        <TextView style="@style/StepTitle" android:text="@string/step3_title" />
+                        <TextView style="@style/Body" android:text="@string/step3_text" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Подключено -->
+            <LinearLayout
+                android:id="@+id/linked"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="22dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+                    <ImageView android:layout_width="26dp" android:layout_height="26dp"
+                        android:src="@drawable/ic_mark" android:importantForAccessibility="no" />
+                    <TextView
+                        style="@style/StepTitle"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:layout_marginStart="10dp"
+                        android:text="@string/linked_title" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/status"
+                    style="@style/Body"
+                    android:layout_marginTop="8dp" />
+
+                <Button android:id="@+id/pin" style="@style/Btn.Primary" android:layout_marginTop="18dp" android:text="@string/pin" />
+                <TextView
+                    style="@style/Body"
+                    android:id="@+id/pin_hint"
+                    android:layout_marginTop="10dp"
+                    android:text="@string/step3_text"
+                    android:textSize="14sp" />
+                <Button android:id="@+id/refresh" style="@style/Btn.Secondary" android:text="@string/refresh" />
+                <Button android:id="@+id/unlink" style="@style/Btn.Quiet" android:layout_marginTop="6dp" android:text="@string/unlink" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="30dp"
+                android:background="@color/line" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="@string/footer"
+                android:textColor="@color/ink3"
+                android:textSize="13sp"
+                android:lineSpacingMultiplier="1.15" />
+
+            <TextView
+                android:id="@+id/version"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:textColor="@color/ink3"
+                android:textSize="13sp" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

@@ -1,4 +1,4 @@
-"""Виджет расписания на iPhone (приложение Scriptable).
+"""Виджет расписания на телефон: iPhone (приложение Scriptable) и Android (своё приложение).
 
 Как это устроено:
 - человек в боте нажимает «⚙️ Настройки → 📱 Виджет на телефон → iPhone» и копирует
@@ -7,15 +7,21 @@
   виджет обновляется у всех сразу, переустанавливать ничего не нужно;
 - виджет раз в 15–60 минут спрашивает /w/<ключ> и получает расписание (payload).
 
+На Android — приложение widgets/android (sgugit-widget.apk): бот присылает файл и код
+подключения sgugitbot://link?u=<адрес сервера>&k=<ключ> (android_code); приложение берёт
+его из буфера обмена и ходит за расписанием на тот же /w/<ключ>.
+
 Ключ — единственный способ получить данные: без бота виджет показывает только пример.
 Человек остановил бота, удалил данные или сбросил ключ — виджет показывает сообщение
 вместо расписания.
 """
 from __future__ import annotations
 
+import hashlib
 import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from urllib.parse import quote
 
 from app import timeutil as tu
 from app.db.repo import Repo
@@ -23,6 +29,10 @@ from app.db.repo import Repo
 WIDGET_DIR = Path(__file__).resolve().parent.parent.parent / "widgets" / "iphone"
 SCRIPT_PATH = WIDGET_DIR / "sgugit-widget.js"
 PREVIEW_PATH = WIDGET_DIR / "preview.jpg"   # картинка для кнопки «👀 Как это выглядит»
+ANDROID_DIR = WIDGET_DIR.parent / "android"
+APK_PATH = ANDROID_DIR / "sgugit-widget.apk"
+APK_NAME = "SgugitScheduleBot-widget.apk"
+ANDROID_PREVIEW_PATH = ANDROID_DIR / "preview.jpg"
 TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{16,64}")
 DAYS_AHEAD = 14          # две недели: хватает, чтобы после выходных и праздников показать следующий учебный день
 SCRIPT_URL = "/w/w.js"   # сам виджет; /w/<ключ> — расписание
@@ -37,7 +47,7 @@ def message(title: str, text: str) -> dict:
 
 
 REVOKED = message("Код виджета больше не действует",
-                  "Откройте бота: ⚙️ Настройки → 📱 Виджет на телефон, скопируйте новый код и вставьте его в Scriptable.")
+                  "Откройте бота: ⚙️ Настройки → 📱 Виджет на телефон — там новый код и инструкция.")
 NO_GROUP = message("Выберите группу в боте",
                    "Откройте @SgugitScheduleBot и укажите группу — виджет сразу покажет расписание.")
 BOT_STOPPED = message("Бот остановлен",
@@ -50,6 +60,20 @@ def loader_code(token: str, base_url: str) -> str:
     return (f'const K="{token}";let f=FileManager.local(),p=f.documentsDirectory()+"/sgugit.js",c;'
             f'try{{c=await new Request("{base_url}{SCRIPT_URL}").loadString();'
             f'c.includes("{SCRIPT_MARK}")&&f.writeString(p,c)}}catch{{}}await eval(f.readString(p))')
+
+
+def android_code(token: str, base_url: str) -> str:
+    """Код подключения для приложения на Android (тот же формат разбирает Pairing.java)."""
+    return f"sgugitbot://link?u={quote(base_url, safe='')}&k={token}"
+
+
+def apk() -> tuple[bytes, str] | None:
+    """Файл приложения и его SHA-256 — чтобы при желании сверить, что файл не подменили."""
+    try:
+        blob = APK_PATH.read_bytes()
+    except OSError:
+        return None
+    return blob, hashlib.sha256(blob).hexdigest()
 
 
 def app_script(base_url: str) -> str:

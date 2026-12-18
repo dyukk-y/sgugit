@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Расписание СГУГиТ</string>
+    <string name="widget_name">Расписание СГУГиТ</string>
+    <string name="widget_description">Пара сейчас и следующая, аудитория и что дальше. Обновляется само.</string>
+    <string name="bot">\@SgugitScheduleBot</string>
+    <string name="hero_title">Расписание\nна экране телефона</string>
+    <string name="lead">Виджет показывает, какая пара идёт, что будет дальше и в какой аудитории. Обновляется сам, а нажатие открывает расписание дня в боте.</string>
+    <string name="step1_title">Получите код в боте</string>
+    <string name="step1_text">В @SgugitScheduleBot: ⚙️ Настройки → 📱 Виджет на телефон → Android → «📋 Скопировать код».</string>
+    <string name="open_bot">Открыть бота</string>
+    <string name="step2_title">Вставьте код</string>
+    <string name="step2_text">Приложение возьмёт код из буфера обмена и спросит, подключить ли расписание.</string>
+    <string name="paste">Вставить код</string>
+    <string name="clip_hint">В буфере обмена есть текст — если это код из бота, нажмите «Вставить код».</string>
+    <string name="step3_title">Добавьте виджет</string>
+    <string name="step3_text">Удерживайте палец на свободном месте рабочего стола → «Виджеты» → «Расписание СГУГиТ». Размер меняется — от 2×2 до 4×4.</string>
+    <string name="pin">Добавить виджет на экран</string>
+    <string name="refresh">Обновить сейчас</string>
+    <string name="unlink">Отключить расписание</string>
+    <string name="footer">Код хранится только на этом телефоне и нужен, чтобы сервер бота отдавал ваше расписание. Никакой рекламы и слежки.</string>
+    <string name="preview_caption">Так виджет выглядит прямо сейчас</string>
+    <string name="preview_caption_demo">Пример с демонстрационным расписанием</string>
+    <string name="linked_title">Расписание подключено</string>
+    <string name="confirm_title">Подключить расписание?</string>
+    <string name="confirm_text">Виджет будет брать расписание с сервера %1$s. Подключайте, только если код скопирован из @SgugitScheduleBot.</string>
+    <string name="confirm_yes">Подключить</string>
+    <string name="cancel">Отмена</string>
+    <string name="unlink_title">Отключить расписание?</string>
+    <string name="unlink_text">Код удалится с телефона, виджет покажет пример. Подключить снова можно тем же кодом из бота.</string>
+    <string name="unlink_yes">Отключить</string>
+    <string name="no_code">В буфере обмена нет кода. В боте нажмите «📋 Скопировать код» и вернитесь сюда.</string>
+    <string name="linked_toast">Готово, расписание подключено</string>
+    <string name="refreshing">Обновляю…</string>
+    <string name="refreshed">Расписание обновлено</string>
+    <string name="refresh_failed">Сервер бота не ответил. Виджет покажет сохранённое расписание.</string>
+    <string name="pin_unsupported">Этот лаунчер не умеет добавлять виджеты из приложения. Добавьте вручную: удерживайте палец на рабочем столе → «Виджеты».</string>
+    <string name="no_telegram">Не нашлось приложения для ссылок t.me — установите Telegram.</string>
+    <string name="version">Версия %1$s</string>
+</resources>
