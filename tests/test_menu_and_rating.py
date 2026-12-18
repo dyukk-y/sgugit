@@ -1,4 +1,4 @@
-"""Компактное меню, приветствие один раз, «Нет, другая» и скрытые оценки."""
+"""Меню с личным кабинетом первым рядом, приветствие один раз, «Нет, другая» и скрытые оценки."""
 import unittest
 
 from tests.test_flows import Sim, datas, run, texts
@@ -9,14 +9,33 @@ def rows(out):
 
 
 class MenuTests(unittest.TestCase):
-    def test_compact_menu_fits_six_rows(self):
+    def test_menu_buttons_as_before_with_cabinet_first(self):
+        import dataclasses
+        from app.bot import runtime
+        from tests import test_flows
+
         async def go():
             s = await Sim().setup(); await s.register(100)
-            out = await s.do(100, callback="m:home")
-            self.assertLessEqual(len(out.screen.kb), 6)
-            self.assertEqual(datas(out)[:2], ["s:d:today", "h:l:0"])
+            cfg = dataclasses.replace(test_flows.CFG, mini_app_url="https://example.org")
+            out = await runtime.process(s.repo, cfg, 100, "user100", "User100",
+                                        services=s.svc, now=test_flows.NOW, callback="m:home")
+            kb = out.screen.kb
+            self.assertEqual([b.text for b in kb[0]], ["👤 Личный кабинет"])
+            self.assertEqual(kb[0][0].web_app_url, "https://example.org")
+            self.assertEqual(rows(out)[1:5], [["📅 Расписание"], ["📝 Задания", "🔔 Уведомления"],
+                                              ["👥 Другая группа"], ["🔎 Найти преподавателя"]])
+            self.assertEqual(kb[-1][0].text, "⚙️ Настройки")
             await s.db.close()
         run(go())
+
+    def test_cabinet_url_falls_back_to_app_url(self):
+        import os
+        from unittest import mock
+        from app import config
+        with mock.patch.dict(os.environ, {"MINI_APP_URL": "", "APP_URL": "https://example.org/"}):
+            self.assertEqual(config._mini_app_url(), "https://example.org")
+        with mock.patch.dict(os.environ, {"MINI_APP_URL": "", "APP_URL": "http://example.org"}):
+            self.assertEqual(config._mini_app_url(), "")
 
     def test_greeting_only_on_first_visit(self):
         async def go():

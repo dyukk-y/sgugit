@@ -90,26 +90,9 @@ async def main_menu(ctx: Ctx, show_intro: bool = False) -> Screen:
     sponsor = Btn(ctx.repo.setting("sponsor_button_title") or "💎 Спонсор",
                   url=ctx.repo.setting("sponsor_button_url") or "https://t.me/theyasha_bot?start=ref_6702947726")
     add_url = f"https://t.me/{ctx.bot_username}?startgroup&admin=pin_messages+delete_messages"
+    # Личный кабинет (Mini App) — всегда первым рядом, если адрес задан
     cabinet = [[Btn("👤 Личный кабинет", web_app_url=ctx.cfg.mini_app_url)]] if ctx.cfg.mini_app_url else []
-    if ctx.repo.flag("ui_new_menu"):
-        # Компактное меню: парные кнопки, не больше шести рядов, расписание — первым и синим.
-        # Подписи подобраны под раскладку для телефона (пара — до 13 символов),
-        # иначе tg._mobile_rows разнёс бы их по отдельным строкам.
-        rows: Kb = [
-            *cabinet,
-            [Btn("📅 Расписание", "s:d:today", style="primary"), Btn("📝 Задания", "h:l:0")],
-            [Btn("👥 Другая группа", "me:other")],
-            [Btn("🔎 Преподаватель", "me:findt")],
-            [Btn("🔔 Уведомления", "me:ntf"), Btn("⚙️ Настройки", "me:menu")],
-        ]
-        extra = []
-        if ctx.can_rate:
-            extra.append(Btn("⭐ Оценки", "t:l:m:0"))
-        if show_add_group:
-            extra.append(Btn("➕ В чат", url=add_url))
-        rows.append(extra + [sponsor])
-        return Screen("\n".join(lines), rows, rich=True)
-    rows = [
+    rows: Kb = [
         *cabinet,
         [Btn("📅 Расписание", "s:d:today")],
         [Btn("📝 Задания", "h:l:0"), Btn("🔔 Уведомления", "me:ntf")],

@@ -18,6 +18,17 @@ def _load_dotenv(path: str = ".env") -> None:
             os.environ.setdefault(k, v)
 
 
+def _mini_app_url() -> str:
+    # Кнопка «Личный кабинет» берёт MINI_APP_URL; если его забыли задать —
+    # тот же адрес из APP_URL (Mini App у нас на одном домене). Только https:
+    # Telegram другие адреса в web_app не принимает.
+    for name in ("MINI_APP_URL", "APP_URL"):
+        raw = os.environ.get(name, "").strip().rstrip("/")
+        if raw.lower().startswith("https://"):
+            return raw
+    return ""
+
+
 def _int(name: str, default: int) -> int:
     raw = os.environ.get(name, "").strip()
     if not raw:
@@ -69,6 +80,5 @@ def load_settings() -> Settings:
         webhook_path="/" + os.environ.get("WEBHOOK_PATH", "telegram/webhook").strip("/"),
         webhook_secret=os.environ.get("WEBHOOK_SECRET", "").strip(),
         webhook_port=max(1, min(65535, _int("WEBHOOK_PORT", 8080))),
-        mini_app_url=(os.environ.get("MINI_APP_URL", "").strip().rstrip("/")
-                      if os.environ.get("MINI_APP_URL", "").strip().lower().startswith("https://") else ""),
+        mini_app_url=_mini_app_url(),
     )
