@@ -107,6 +107,10 @@ async def handle_callback(ctx: Ctx, data: str) -> Out:
             return Out(screen=await ls.calendar_screen(ctx, arg, other))
         if act == "n":
             return Out(screen=await ls.next_lesson_screen(ctx))
+        if act == "share":
+            gid = _gid(arg) or ctx.user.get("group_id")
+            own = gid == ctx.user.get("group_id")
+            return Out(screen=await ls.share_screen(ctx, gid, "s:w:cur" if own else f"s:w:cur:{gid}"))
         return Out(toast="Неизвестное действие")
     if head == "h":
         return await logic_hw.on_cb_hw(ctx, rest)
@@ -284,6 +288,8 @@ async def handle_command(ctx: Ctx, name: str, args: str = "") -> Out | None:
     if block:
         return block
     if name == "start":
+        if logic_user.SHARED_GROUP.fullmatch(args):
+            return await logic_user.open_shared(ctx, int(args[1:]))
         if args.startswith("hw_") and args[3:].isdigit() and ctx.registered:
             out = await logic_hw.view_screen(ctx, int(args[3:]))
             return out

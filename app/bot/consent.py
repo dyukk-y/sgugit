@@ -46,25 +46,38 @@ def needed(ctx: Ctx) -> bool:
     return (ctx.user.get("consent_ver") or "") != CONSENT_VERSION
 
 
-def screen(full: bool = False) -> Screen:
+def screen(full: bool = False, after: str = "") -> Screen:
+    # after — куда человек шёл до согласия (ссылка на расписание группы, g42);
+    # носим его в кнопках, чтобы после «Принимаю» не потерять.
+    sfx = f":{after}" if after else ""
     if full:
-        return Screen(FULL, [[ok_btn("✅ Принимаю", "pd:ok")], [Btn("‹ Назад", "pd:short")]])
-    return Screen(SHORT, [[ok_btn("✅ Принимаю", "pd:ok"), Btn("Подробнее", "pd:more")]])
+        return Screen(FULL, [[ok_btn("✅ Принимаю", f"pd:ok{sfx}")], [Btn("‹ Назад", f"pd:short{sfx}")]])
+    return Screen(SHORT, [[ok_btn("✅ Принимаю", f"pd:ok{sfx}"), Btn("Подробнее", f"pd:more{sfx}")]])
+
+
+def _after(parts: list[str]) -> str:
+    from app.bot import logic_user
+    tail = parts[1] if len(parts) > 1 else ""
+    return tail if logic_user.SHARED_GROUP.fullmatch(tail) else ""
 
 
 async def on_cb(ctx: Ctx, parts: list[str]) -> Out:
     act = parts[0] if parts else ""
+    after = _after(parts)
     if act == "more":
-        return Out(screen=screen(full=True))
+        return Out(screen=screen(full=True, after=after))
     if act == "ok":
         now = tu.now_ts()
         await ctx.repo.update_user(ctx.uid, consent_at=now, consent_ver=CONSENT_VERSION)
         ctx.user.update(consent_at=now, consent_ver=CONSENT_VERSION)
         await ctx.repo.audit(ctx.uid, "consent", CONSENT_VERSION)
         from app.bot import logic_user
-        if ctx.registered:
+        if after:
+            out = await logic_user.open_shared(ctx, int(after[1:]))
+        elif ctx.registered:
             return Out(screen=await logic_user.main_menu(ctx), toast="Спасибо!")
-        out = await logic_user.start(ctx)
+        else:
+            out = await logic_user.start(ctx)
         out.toast = "Спасибо!"
         return out
-    return Out(screen=screen())
+    return Out(screen=screen(after=after))

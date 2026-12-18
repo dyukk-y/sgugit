@@ -1,6 +1,7 @@
 """Регистрация, профиль, уведомления и прочие экраны меню «Ещё»."""
 from __future__ import annotations
 
+import re
 import time
 from datetime import date, timedelta
 
@@ -124,6 +125,30 @@ async def start(ctx: Ctx) -> Out:
         welcome_rows.append([Btn("➕ В чат", url=f"https://t.me/{ctx.bot_username}?startgroup&admin=pin_messages+delete_messages")])
     welcome = Screen(ctx.repo.setting("welcome_text") or WELCOME, welcome_rows)
     return Out(screen=welcome, state="reg:group", state_data={})
+
+
+# /start g42 — ссылка «Поделиться расписанием» (см. logic_schedule.share_link)
+SHARED_GROUP = re.compile(r"g\d{1,12}")
+
+
+async def open_shared(ctx: Ctx, gid: int) -> Out:
+    """Человек пришёл по ссылке на расписание группы: сразу показываем его, без поиска."""
+    group = await ctx.repo.get_group(gid)
+    if group is None or (ctx.role == "teacher" and ctx.user.get("_teacher_registered")):
+        return await start(ctx)
+    await ctx.repo.update_user(ctx.uid, private_started=1)
+    ctx.user["private_started"] = 1
+    own = ctx.user.get("group_id")
+    if own:
+        # Своя группа — обычный экран дня; чужая — просмотр, как через «Другая группа».
+        other = None if int(own) == gid else gid
+        return Out(screen=await ls.day_screen(ctx, "today", other), clear_state=True)
+    day = await ls.day_screen(ctx, "today", gid)
+    text = (day.text + "\n\n<b>Это ваша группа?</b> Если да — бот запомнит её, "
+            "и расписание всегда будет под рукой.")
+    # state reg:group — чтобы «Нет, другая» и ввод названия группы работали как обычно
+    return Out(screen=Screen(text, _confirm_group_screen(group).kb, rich=True),
+               state="reg:group", state_data={})
 
 
 def _confirm_group_screen(group: dict) -> Screen:

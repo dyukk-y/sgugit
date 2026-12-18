@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from app.bot import consent, router
+from app.bot import consent, logic_user, router
 from app.bot.core import Ctx, Out
 from app.config import Settings
 from app.db.repo import Repo
@@ -32,7 +32,8 @@ async def process(repo: Repo, cfg: Settings, uid: int, username: str | None, nam
         return await consent.on_cb(ctx, callback.split(":")[1:])
     if consent.needed(ctx):
         # До согласия ничего не обрабатываем; состояние диалога не трогаем.
-        return Out(screen=consent.screen())
+        after = args if command == "start" and logic_user.SHARED_GROUP.fullmatch(args or "") else ""
+        return Out(screen=consent.screen(after=after))
     if command is not None:
         out = await router.handle_command(ctx, command, args)
     elif callback is not None:

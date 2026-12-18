@@ -4,10 +4,11 @@ from __future__ import annotations
 import calendar
 import logging
 from datetime import date, datetime, timedelta
+from urllib.parse import urlencode
 
 from app import timeutil as tu
 from app.bot import logic_find
-from app.bot.core import Btn, Ctx, Kb, Screen, home_btn, label_btn, month_row
+from app.bot.core import Btn, Ctx, Kb, Screen, home_btn, label_btn, month_row, nav
 from app.services import format as fm
 from app.services.nlu import Intent
 
@@ -180,6 +181,30 @@ async def day_screen(ctx: Ctx, token: str = "today", other: int | None = None) -
     return Screen(text, kb, rich=True)
 
 
+def share_link(ctx: Ctx, gid: int) -> str:
+    # В параметре /start Telegram пропускает только латиницу, цифры, «_» и «-»,
+    # поэтому вместо «ИС-11» — номер группы в базе: g42.
+    return f"https://t.me/{ctx.bot_username}?start=g{gid}"
+
+
+async def share_screen(ctx: Ctx, gid: int | None, back: str = "s:w:cur") -> Screen:
+    group = await ctx.repo.get_group(gid) if gid else None
+    if group is None:
+        return Screen("Группа не найдена.", [[home_btn()]])
+    link = share_link(ctx, int(group["id"]))
+    name = fm.esc(group["name"])
+    text = (f"<b>📤 Расписание {name}</b>\n"
+            "Отправьте ссылку одногруппникам: бот сразу откроет расписание этой группы, "
+            "искать и выбирать ничего не придётся.\n\n"
+            f"{link}")
+    to_chat = "https://t.me/share/url?" + urlencode({"url": link, "text": f"Расписание {group['name']} в Telegram"})
+    return Screen(text, [
+        [Btn("📤 Отправить в чат", url=to_chat)],
+        [Btn("📋 Скопировать ссылку", copy=link)],
+        nav(back),
+    ])
+
+
 async def week_screen(ctx: Ctx, token: str = "cur", other: int | None = None) -> Screen:
     gid = other or ctx.user.get("group_id")
     if not gid:
@@ -221,6 +246,8 @@ async def week_screen(ctx: Ctx, token: str = "cur", other: int | None = None) ->
             days_row,
             [Btn("Сегодня", f"s:d:today{sfx}"), home_btn()],
         ]
+        if ctx.repo.flag("ui_share"):
+            kb.insert(2, [Btn("📤 Поделиться расписанием", f"s:share:{gid}")])
     else:
         kb = [
             [Btn("◀ Неделя", f"s:w:{tu.iso(monday - timedelta(days=7))}{sfx}"),

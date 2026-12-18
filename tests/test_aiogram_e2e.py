@@ -157,14 +157,14 @@ class AiogramEndToEnd(unittest.TestCase):
             dp.errors.register(on_error)
             await sim.register(100)
             student = ["m:home", "s:d:today", "s:d:2026-10-17", "s:w:cur", "s:c:2026-10", "me:menu", "me:help",
-                       "me:forget", "me:findt"]
+                       "me:forget", "s:share", "me:findt"]
             for data in student:
                 await self._press(dp, bot, 100, data)
             await self._text(dp, bot, 100, "Петров")
             for data in ["me:ft:2026-10-15", "me:ftw:2026-10-12", "me:ftc:2026-10", "me:ft:2026-10-17"]:
                 await self._press(dp, bot, 100, data)
             await self._text(dp, bot, 1, "/start")
-            for data in ["ad:menu", "ad:status", "ad:switches", "ad:aud:all", "ad:aud:set"]:
+            for data in ["ad:menu", "ad:status", "ad:switches", "ad:aud:all", "ad:aud:set", "ad:stats", "ad:unk:30"]:
                 await self._press(dp, bot, 1, data)
             await self._text(dp, bot, 1, "/status")
             # преподаватель
