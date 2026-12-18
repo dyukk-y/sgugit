@@ -20,8 +20,9 @@ from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramAPIError
 from aiogram.types import BotCommand, BotCommandScopeAllGroupChats, BotCommandScopeAllPrivateChats, ChatAdministratorRights, ErrorEvent
 
-from app import timeutil as tu
-from app.bot import background, tg, ui_flags
+from app import timeutil as tu, widget_server
+from app.bot import background, logic_schedule, tg, ui_flags
+from app.bot.core import Ctx
 from app.config import load_settings
 from app.db.core import Database
 from app.db.repo import Repo
@@ -203,6 +204,16 @@ async def main() -> None:
     sender.start()
     tasks = background.start_all(app, sync, directory, notifier)
     miniapp_task = asyncio.create_task(run_miniapp(alert))
+    widget_runner = None
+    if cfg.widget_url:
+        async def ensure_schedule(gid: int) -> None:
+            # Тот же щадящий догруз, что при открытии расписания в боте.
+            ctx = Ctx(repo, cfg, {"id": 0})
+            ctx.services = app.services
+            await logic_schedule._ensure_group_schedule(ctx, gid)
+
+        widget_runner = await widget_server.start(repo, cfg.widget_url, cfg.widget_port,
+                                                  ensure_schedule=ensure_schedule)
     try:
         if cfg.webhook_url:
             await bot.set_webhook(cfg.webhook_url + cfg.webhook_path,
@@ -225,6 +236,8 @@ async def main() -> None:
         else:
             await dp.start_polling(bot, allowed_updates=ALLOWED_UPDATES)
     finally:
+        if widget_runner is not None:
+            await widget_runner.cleanup()
         miniapp_task.cancel()
         await asyncio.gather(miniapp_task, return_exceptions=True)
         for t in tasks:

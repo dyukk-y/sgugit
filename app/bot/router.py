@@ -290,6 +290,8 @@ async def handle_command(ctx: Ctx, name: str, args: str = "") -> Out | None:
     if name == "start":
         if logic_user.SHARED_GROUP.fullmatch(args):
             return await logic_user.open_shared(ctx, int(args[1:]))
+        if logic_user.WIDGET_LINK.fullmatch(args):
+            return await logic_user.open_from_widget(ctx, args)
         if args.startswith("hw_") and args[3:].isdigit() and ctx.registered:
             out = await logic_hw.view_screen(ctx, int(args[3:]))
             return out

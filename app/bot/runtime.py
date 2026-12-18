@@ -32,7 +32,9 @@ async def process(repo: Repo, cfg: Settings, uid: int, username: str | None, nam
         return await consent.on_cb(ctx, callback.split(":")[1:])
     if consent.needed(ctx):
         # До согласия ничего не обрабатываем; состояние диалога не трогаем.
-        after = args if command == "start" and logic_user.SHARED_GROUP.fullmatch(args or "") else ""
+        keep = command == "start" and (logic_user.SHARED_GROUP.fullmatch(args or "")
+                                       or logic_user.WIDGET_LINK.fullmatch(args or ""))
+        after = args if keep else ""
         return Out(screen=consent.screen(after=after))
     if command is not None:
         out = await router.handle_command(ctx, command, args)

@@ -29,6 +29,17 @@ def _mini_app_url() -> str:
     return ""
 
 
+def _widget_url(mini_app_url: str) -> str:
+    # Виджет iPhone ходит на тот же домен, что и Mini App (Node.js пересылает /w/ боту).
+    raw = os.environ.get("WIDGET_URL", "").strip().rstrip("/")
+    if raw.lower().startswith("https://"):
+        return raw
+    if mini_app_url:
+        scheme, _, rest = mini_app_url.partition("://")
+        return f"{scheme}://{rest.split('/', 1)[0]}"
+    return ""
+
+
 def _int(name: str, default: int) -> int:
     raw = os.environ.get(name, "").strip()
     if not raw:
@@ -55,6 +66,8 @@ class Settings:
     webhook_secret: str = ""
     webhook_port: int = 8080
     mini_app_url: str = ""
+    widget_url: str = ""
+    widget_port: int = 8091
 
 
 def load_settings() -> Settings:
@@ -81,4 +94,7 @@ def load_settings() -> Settings:
         webhook_secret=os.environ.get("WEBHOOK_SECRET", "").strip(),
         webhook_port=max(1, min(65535, _int("WEBHOOK_PORT", 8080))),
         mini_app_url=_mini_app_url(),
+        widget_url=_widget_url(_mini_app_url()),
+        # Внутренний порт виджета: слушает только 127.0.0.1, снаружи его открывает Node.js по /w/.
+        widget_port=max(1, min(65535, _int("WIDGET_PORT", 8091))),
     )

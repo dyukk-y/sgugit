@@ -12,6 +12,7 @@ TABLES = [
     "hw_done", "head_requests", "chats", "audit", "notif_log", "stopwords", "aliases", "snapshots",
     "staff", "units", "pending_questions", "support_messages", "support_tickets", "scheduled_deletions",
     "pinned_messages", "group_schedule_changes", "persistent_schedule_rules", "persistent_schedule_transfers", "teacher_accounts", "teacher_rating_scores", "teacher_rating_comments", "teacher_reviews", "teacher_review_reactions", "teacher_review_replies", "session_events", "analytics_events",
+    "widget_tokens",
 ]
 # таблицы с автоинкрементным id (нужны для сброса последовательностей в PostgreSQL)
 SERIAL_TABLES = ["groups", "lessons", "teachers", "homework", "head_requests", "audit", "snapshots", "staff", "units",
@@ -215,9 +216,18 @@ _V26 = [
 _V27 = ["ALTER TABLE users ADD COLUMN consent_at BIGINT NOT NULL DEFAULT 0",
         "ALTER TABLE users ADD COLUMN consent_ver TEXT NOT NULL DEFAULT ''"]
 
+# Виджет на телефон: личный код, по которому виджет получает расписание человека.
+# Один действующий код на человека; «Сбросить код» заменяет его новым.
+_V28 = [
+    """CREATE TABLE IF NOT EXISTS widget_tokens (
+        user_id BIGINT PRIMARY KEY, token TEXT NOT NULL UNIQUE,
+        created_at BIGINT NOT NULL, last_used_at BIGINT NOT NULL DEFAULT 0
+    )""",
+]
+
 # NB: база на проде живая — новые версии только CREATE и ADD COLUMN,
 # никаких DROP и переименований. Старые версии не править, только дописывать.
-MIGRATIONS: list[tuple[int, list[str]]] = [(1, _V1), (2, _V2), (3, _V3), (4, _V4), (5, _V5), (6, _V6), (7, _V7), (8, _V8), (9, _V9), (10, _V10), (11, _V11), (12, _V12), (13, _V13), (14, _V14), (15, _V15), (16, _V16), (17, _V17), (18, _V18), (19, _V19), (20, _V20), (21, _V21), (22, _V22), (23, _V23), (24, _V24), (25, _V25), (26, _V26), (27, _V27)]
+MIGRATIONS: list[tuple[int, list[str]]] = [(1, _V1), (2, _V2), (3, _V3), (4, _V4), (5, _V5), (6, _V6), (7, _V7), (8, _V8), (9, _V9), (10, _V10), (11, _V11), (12, _V12), (13, _V13), (14, _V14), (15, _V15), (16, _V16), (17, _V17), (18, _V18), (19, _V19), (20, _V20), (21, _V21), (22, _V22), (23, _V23), (24, _V24), (25, _V25), (26, _V26), (27, _V27), (28, _V28)]
 
 
 async def migrate(db: Database) -> int:

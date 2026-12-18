@@ -9,7 +9,7 @@ from app import timeutil as tu
 from app.bot import logic_schedule as ls, logic_teacher
 from app.bot.core import Btn, Ctx, Kb, Out, Screen, danger_btn, home_btn, label_btn, month_row, nav
 from app.db.repo import canonical_group_name, norm_group
-from app.services import format as fm
+from app.services import format as fm, widget
 from app.services.fio import validate_fio
 
 _FIO_TRIES: dict[int, list] = {}   # uid -> [попытки, заблокирован_до]
@@ -149,6 +149,37 @@ async def open_shared(ctx: Ctx, gid: int) -> Out:
     # state reg:group — чтобы «Нет, другая» и ввод названия группы работали как обычно
     return Out(screen=Screen(text, _confirm_group_screen(group).kb, rich=True),
                state="reg:group", state_data={})
+
+
+# /start d20261219, dn, hw, menu — нажатия на виджет телефона (widgets/iphone/sgugit-widget.js)
+WIDGET_LINK = re.compile(r"d\d{8}|dn|hw|menu")
+
+
+def _widget_date(payload: str) -> date | None:
+    if not (payload.startswith("d") and payload[1:].isdigit()):
+        return None
+    try:
+        return date(int(payload[1:5]), int(payload[5:7]), int(payload[7:9]))
+    except ValueError:
+        return None
+
+
+async def open_from_widget(ctx: Ctx, payload: str) -> Out:
+    """Человек нажал на виджет: сразу нужный экран, без главного меню.
+
+    Пара или день → расписание этого дня (бот перепроверяет день: см. ls.widget_day);
+    «Задания» → список заданий; подпись бота → главное меню.
+    Без группы, у преподавателя и для «menu» — обычный /start.
+    """
+    if payload == "menu" or not ctx.user.get("group_id") or ctx.role == "teacher":
+        return await start(ctx)
+    await ctx.repo.update_user(ctx.uid, private_started=1)
+    ctx.user["private_started"] = 1
+    if payload == "hw":
+        from app.bot import logic_hw
+        return Out(screen=await logic_hw.list_screen(ctx, 0), clear_state=True)
+    day = await ls.widget_day(ctx, _widget_date(payload))
+    return Out(screen=await ls.day_screen(ctx, tu.iso(day)), clear_state=True)
 
 
 def _confirm_group_screen(group: dict) -> Screen:
@@ -309,6 +340,8 @@ async def more_menu(ctx: Ctx) -> Screen:
         [Btn("📆 В календарь", "me:ics")],
         [Btn("❓ Помощь", "me:help"), Btn("💬 Поддержка", "me:fb")],
     ]
+    if ctx.repo.flag("ui_widget"):
+        kb.append([Btn("📱 Виджет на телефон", "me:wg")])
     if ctx.is_admin:
         kb.append([Btn("🛠 Админ-панель", "ad:menu")])
     else:
@@ -316,6 +349,99 @@ async def more_menu(ctx: Ctx) -> Screen:
         kb.append([Btn("⚠️ Удалить мои данные", "me:forget")])
     kb.append([home_btn()])
     return Screen("<b>⚙️ Настройки</b>\nУведомления, профиль, группа и помощь — всё в одном месте.", kb)
+
+
+# ---------------- виджет на телефон ----------------
+WIDGET_CHOICE_TEXT = (
+    "<b>📱 Виджет на телефон</b>\n"
+    "Расписание прямо на экране телефона: какая пара идёт, что будет дальше и в какой аудитории. "
+    "Виджет обновляется сам — открывать бота не нужно, а нажатие на него открывает расписание дня.\n\n"
+    "Какой у вас телефон?")
+
+WIDGET_IOS_TEXT = (
+    "<b>🍏 Виджет для iPhone</b>\n"
+    "Займёт пару минут. Понадобится бесплатное приложение <b>Scriptable</b> — через него iPhone показывает виджет.\n\n"
+    "<b>1. Установите Scriptable</b> — кнопка «⬇️ Установить Scriptable» ниже.\n\n"
+    "<b>2. Скопируйте код</b> — кнопка «📋 Скопировать код».\n\n"
+    "<b>3. Вставьте код в Scriptable.</b> Откройте приложение, нажмите <b>+</b> в правом верхнем углу, "
+    "коснитесь пустого экрана и выберите «Вставить». Затем нажмите <b>▶︎</b> внизу справа — "
+    "появится «✅ Виджет готов».\n\n"
+    "<b>4. Добавьте виджет.</b> На экране «Домой» удерживайте палец на свободном месте → "
+    "«Изменить» → «Добавить виджет» → <b>Scriptable</b> → выберите размер → «Добавить виджет».\n\n"
+    "<b>5. Выберите скрипт.</b> Удерживайте палец на новом виджете → «Изменить виджет» → "
+    "в строке <b>Script</b> выберите скрипт из шага 3 (обычно он называется Untitled Script).\n\n"
+    "Готово ✨ Так же виджет ставится на экран блокировки.\n\n"
+    "🔒 <i>Код личный: по нему виджет узнаёт вас, поэтому не пересылайте его. "
+    "Если код попал к другому человеку, нажмите «🔄 Новый код» — старый перестанет работать.</i>")
+
+
+def _widget_unavailable(ctx: Ctx) -> Out | None:
+    if not ctx.repo.flag("ui_widget"):
+        return Out(toast="Виджет сейчас выключен", alert=True)
+    if not ctx.cfg.widget_url:
+        if ctx.is_admin:
+            return Out(toast="Виджет не работает: не задан адрес MINI_APP_URL (или WIDGET_URL) с https://", alert=True)
+        return Out(toast="Виджет временно недоступен. Попробуйте позже.", alert=True)
+    if not ctx.user.get("group_id"):
+        return Out(toast="Сначала выберите группу: виджет показывает её расписание", alert=True)
+    return None
+
+
+async def widget_ios_screen(ctx: Ctx) -> Screen:
+    code = widget.loader_code(await ctx.repo.widget_token(ctx.uid), ctx.cfg.widget_url)
+    kb: Kb = [[Btn("👀 Как это выглядит", "me:wg:look")],
+              [Btn("⬇️ Установить Scriptable", url=widget.APP_STORE_URL)]]
+    if len(code) <= widget.COPY_LIMIT:
+        kb.append([Btn("📋 Скопировать код", copy=code, style="primary")])
+    kb.append([Btn("📄 Показать код текстом", "me:wg:txt"), Btn("🔄 Новый код", "me:wg:new")])
+    kb.append(nav("me:wg"))
+    return Screen(WIDGET_IOS_TEXT, kb)
+
+
+async def _widget(ctx: Ctx, parts: list[str]) -> Out:
+    """me:wg — выбор телефона; me:wg:ios — инструкция для iPhone; me:wg:and — Android (в разработке)."""
+    blocked = _widget_unavailable(ctx)
+    if blocked:
+        return blocked
+    act = parts[0] if parts else ""
+    if act == "and":
+        return Out(toast="🤖 Виджет для Android в разработке. Как только он будет готов, эта кнопка заработает.",
+                   alert=True)
+    if act == "ios":
+        return Out(screen=await widget_ios_screen(ctx))
+    if act == "look":
+        return Out(screen=Screen(
+            "<b>👀 Так виджет выглядит на iPhone</b>\n"
+            "Большой, средний и маленький виджет на экране «Домой», справа — экран блокировки. "
+            "Сейчас идёт пара: видно предмет, аудиторию и сколько осталось до конца, а ниже — что будет дальше.\n\n"
+            "Рельеф на фоне — фрагмент топокарты: он понемногу меняется в течение дня, а светлая или тёмная "
+            "тема включается вместе с темой iPhone.",
+            [[Btn("🍏 К инструкции", "me:wg:ios")]],
+            photo_path=str(widget.PREVIEW_PATH)))
+    if act == "txt":
+        # Запасной путь: старые версии Telegram не показывают кнопку «Скопировать».
+        code = widget.loader_code(await ctx.repo.widget_token(ctx.uid), ctx.cfg.widget_url)
+        return Out(screen=Screen(
+            "<b>📄 Код для Scriptable</b>\n"
+            "Нажмите на код ниже — Telegram его скопирует. Затем вставьте код в Scriptable (шаг 3 инструкции).\n\n"
+            f"<pre><code class=\"language-javascript\">{fm.esc(code)}</code></pre>",
+            [nav("me:wg:ios")]))
+    if act == "new":
+        if len(parts) > 1 and parts[1] == "y":
+            await ctx.repo.widget_token(ctx.uid, reset=True)
+            await ctx.repo.audit(ctx.uid, "widget_token_reset", "")
+            return Out(screen=await widget_ios_screen(ctx),
+                       toast="Готово: старый код больше не работает. Вставьте новый код в Scriptable (шаги 2–3)",
+                       alert=True)
+        return Out(screen=Screen(
+            "<b>🔄 Сделать новый код?</b>\n"
+            "Старый код перестанет работать, и виджет с ним покажет «Код виджета больше не действует». "
+            "Новый код нужно будет вставить в Scriptable заново: шаги 2 и 3 инструкции.",
+            [[danger_btn("Сделать новый код", "me:wg:new:y"), Btn("Отмена", "me:wg:ios")]]))
+    return Out(screen=Screen(WIDGET_CHOICE_TEXT, [
+        [Btn("🍏 iPhone", "me:wg:ios"), Btn("🤖 Android", "me:wg:and")],
+        nav("me:menu"),
+    ]))
 
 
 async def _forget(ctx: Ctx, confirm: bool) -> Out:
@@ -790,6 +916,8 @@ async def on_cb_me(ctx: Ctx, parts: list[str]) -> Out:
                                  [nav("m:home")]), state="me:findt", state_data={})
     if act == "forget":
         return await _forget(ctx, len(parts) > 1 and parts[1] == "y")
+    if act == "wg":
+        return await _widget(ctx, parts[1:])
     if act in ("findt_today", "findt_date", "ft", "ftw", "ftc", "ftp"):
         return await _teacher_nav(ctx, act, parts[1] if len(parts) > 1 else "")
     if act == "ics":

@@ -58,7 +58,7 @@ def screen(full: bool = False, after: str = "") -> Screen:
 def _after(parts: list[str]) -> str:
     from app.bot import logic_user
     tail = parts[1] if len(parts) > 1 else ""
-    return tail if logic_user.SHARED_GROUP.fullmatch(tail) else ""
+    return tail if logic_user.SHARED_GROUP.fullmatch(tail) or logic_user.WIDGET_LINK.fullmatch(tail) else ""
 
 
 async def on_cb(ctx: Ctx, parts: list[str]) -> Out:
@@ -72,7 +72,9 @@ async def on_cb(ctx: Ctx, parts: list[str]) -> Out:
         ctx.user.update(consent_at=now, consent_ver=CONSENT_VERSION)
         await ctx.repo.audit(ctx.uid, "consent", CONSENT_VERSION)
         from app.bot import logic_user
-        if after:
+        if after and logic_user.WIDGET_LINK.fullmatch(after):
+            out = await logic_user.open_from_widget(ctx, after)
+        elif after:
             out = await logic_user.open_shared(ctx, int(after[1:]))
         elif ctx.registered:
             return Out(screen=await logic_user.main_menu(ctx), toast="Спасибо!")

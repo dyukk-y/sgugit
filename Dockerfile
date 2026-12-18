@@ -21,6 +21,9 @@ COPY app ./app
 COPY miniapp/app.js ./miniapp/app.js
 COPY miniapp/server ./miniapp/server
 COPY miniapp/public ./miniapp/public
+# Виджет iPhone: бот раздаёт этот файл по адресу /w/w.js
+COPY widgets/iphone/sgugit-widget.js ./widgets/iphone/sgugit-widget.js
+COPY widgets/iphone/preview.jpg ./widgets/iphone/preview.jpg
 COPY data/group_url_candidates.json ./data/group_url_candidates.json
 RUN mkdir -p /app/data/backups
 

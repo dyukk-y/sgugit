@@ -6,6 +6,7 @@ import difflib
 import hashlib
 import json
 import re
+import secrets
 import time
 import zlib
 from dataclasses import dataclass, field, replace
@@ -42,6 +43,7 @@ DEFAULT_SETTINGS = {
     "ui_share": "1",             # кнопка «Поделиться расписанием» на экране недели
     "teacher_week_digest": "1",  # сводка преподавателю по понедельникам
     "group_strict_nlu": "1",     # в чатах группы реагировать только на утверждения, не на вопросы и догадки
+    "ui_widget": "1",            # «📱 Виджет на телефон» в настройках
     "rating_public": "0",        # оценки преподавателей видны всем (иначе — только главному админу)
 }
 
@@ -179,7 +181,8 @@ class Repo:
                 "consent_at = 0, consent_ver = '' WHERE id = ?", (uid,))
             for table in ("fsm", "hw_done", "ratings", "teacher_rating_scores", "teacher_rating_comments",
                           "teacher_review_reactions", "teacher_review_replies", "teacher_accounts",
-                          "pending_questions", "support_messages", "support_tickets", "analytics_events"):
+                          "pending_questions", "support_messages", "support_tickets", "analytics_events",
+                          "widget_tokens"):
                 await t.execute(f"DELETE FROM {table} WHERE user_id = ?", (uid,))
             await t.execute("DELETE FROM teacher_review_reactions WHERE review_id IN "
                             "(SELECT id FROM teacher_reviews WHERE user_id = ?)", (uid,))
@@ -188,6 +191,27 @@ class Repo:
             await t.execute("DELETE FROM teacher_reviews WHERE user_id = ?", (uid,))
             # в отметках об отменах осталась подпись с именем — обезличиваем
             await t.execute("UPDATE group_schedule_changes SET author_label = 'студент' WHERE author_id = ?", (uid,))
+
+    # ================= виджет на телефон =================
+    async def widget_token(self, uid: int, *, reset: bool = False) -> str:
+        """Личный код виджета: выдаёт действующий или создаёт новый (reset — заменить старый)."""
+        if not reset:
+            token = await self.db.scalar("SELECT token FROM widget_tokens WHERE user_id = ?", uid)
+            if token:
+                return str(token)
+        token = secrets.token_urlsafe(12)  # 16 символов [A-Za-z0-9_-], 96 бит
+        await self.db.execute(
+            "INSERT INTO widget_tokens (user_id, token, created_at, last_used_at) VALUES (?, ?, ?, 0) "
+            "ON CONFLICT (user_id) DO UPDATE SET token = excluded.token, created_at = excluded.created_at, "
+            "last_used_at = 0", uid, token, now_ts())
+        return token
+
+    async def widget_owner(self, token: str) -> dict | None:
+        """Чей это код: {'user_id', 'last_used_at'} или None, если код сброшен или не существует."""
+        return await self.db.fetchone("SELECT user_id, last_used_at FROM widget_tokens WHERE token = ?", token)
+
+    async def widget_touch(self, uid: int) -> None:
+        await self.db.execute("UPDATE widget_tokens SET last_used_at = ? WHERE user_id = ?", now_ts(), uid)
 
     async def ensure_user(self, uid: int) -> dict:
         u = await self.get_user(uid)

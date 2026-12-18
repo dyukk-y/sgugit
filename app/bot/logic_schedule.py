@@ -128,6 +128,36 @@ def _resolve_day(token: str, today: date) -> date:
         return today
 
 
+WIDGET_DAYS_AHEAD = 60  # дальше этого ссылка виджета считается ошибкой — выбираем день сами
+
+
+async def widget_day(ctx: Ctx, asked: date | None = None) -> date:
+    """Какой день открыть по нажатию на виджет телефона.
+
+    Виджет присылает день, который он показывал. Но картинку виджета iPhone
+    обновляет сам и с опозданием, поэтому день проверяется по текущему времени:
+    - будущий день (до WIDGET_DAYS_AHEAD) открывается как есть;
+    - сегодня — если пары ещё будут (идёт пара или впереди есть неотменённая);
+    - иначе, а также для прошедшего дня и без даты — ближайший день с парами
+      в следующие три недели; если таких нет — завтра.
+    """
+    today = ctx.today
+    if asked and today < asked <= today + timedelta(days=WIDGET_DAYS_AHEAD):
+        return asked
+    gid = ctx.user.get("group_id")
+    sub = ctx.user.get("subgroup")
+    await _ensure_group_schedule(ctx, gid)
+    now_min = ctx.now.hour * 60 + ctx.now.minute
+    for lesson in await ctx.repo.lessons_day(gid, tu.iso(today), sub):
+        end = tu.hhmm_to_min(lesson.get("end_t") or "")
+        if not lesson.get("cancelled") and end is not None and end > now_min:
+            return today
+    for lesson in await ctx.repo.next_lessons(gid, tu.iso(today + timedelta(days=1)), 21, sub):
+        if not lesson.get("cancelled"):
+            return date.fromisoformat(lesson["day"])
+    return today + timedelta(days=1)
+
+
 async def day_screen(ctx: Ctx, token: str = "today", other: int | None = None) -> Screen:
     gid = other or ctx.user.get("group_id")
     if not gid:

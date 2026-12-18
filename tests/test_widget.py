@@ -1,0 +1,353 @@
+"""«📱 Виджет на телефон»: кнопка в настройках, инструкция, личный код и сервер виджета.
+
+Расписание из tests/test_flows: пары 14, 15, 16, 21, 22 октября 2026 в 08:30, 10:15 и 14:00–15:35.
+14 октября — среда, 16-е — пятница, 17–20 пар нет.
+"""
+import unittest
+from dataclasses import replace
+from datetime import date, datetime, timedelta
+
+from aiohttp.test_utils import TestClient, TestServer
+
+from app import timeutil as tu, widget_server
+from app.bot import runtime
+from app.services import widget
+from tests.test_flows import CFG, NOW, Sim, datas, run, texts
+
+BASE = "https://example.com"
+WCFG = replace(CFG, widget_url=BASE)
+
+
+def at(day: str, hhmm: str) -> datetime:
+    h, m = map(int, hhmm.split(":"))
+    return datetime.fromisoformat(day).replace(hour=h, minute=m, tzinfo=tu.tz())
+
+
+async def do(s, uid, now=NOW, cfg=WCFG, **kw):
+    return await runtime.process(s.repo, cfg, uid, f"user{uid}", f"User{uid}", services=s.svc, now=now, **kw)
+
+
+def buttons(out):
+    return [b for row in (out.screen.kb if out.screen else []) for b in row]
+
+
+def copied(out) -> str:
+    return next(b.copy for b in buttons(out) if b.copy)
+
+
+def token_of(code: str) -> str:
+    return code.split('"')[1]
+
+
+class SettingsButtonTests(unittest.TestCase):
+    def test_button_sits_right_under_help_and_support(self):
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            out = await do(s, 100, callback="me:menu")
+            rows = [[b.data for b in row] for row in out.screen.kb]
+            help_row = rows.index(["me:help", "me:fb"])
+            self.assertEqual(rows[help_row + 1], ["me:wg"])
+            self.assertEqual(out.screen.kb[help_row + 1][0].text, "📱 Виджет на телефон")
+            await s.db.close()
+        run(go())
+
+    def test_switch_hides_button_and_screens(self):
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            await s.repo.set_setting("ui_widget", "0")
+            self.assertNotIn("me:wg", datas(await do(s, 100, callback="me:menu")))
+            out = await do(s, 100, callback="me:wg:ios")
+            self.assertTrue(out.alert)
+            await s.db.close()
+        run(go())
+
+    def test_choice_of_phone(self):
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            out = await do(s, 100, callback="me:wg")
+            self.assertIn("Какой у вас телефон?", texts(out))
+            self.assertIn("me:wg:ios", datas(out))
+            self.assertIn("me:wg:and", datas(out))
+            self.assertIn("me:menu", datas(out))             # назад — в настройки
+            await s.db.close()
+        run(go())
+
+    def test_android_is_in_development_popup(self):
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            out = await do(s, 100, callback="me:wg:and")
+            self.assertTrue(out.alert)
+            self.assertIn("в разработке", out.toast)
+            self.assertIsNone(out.screen)                      # экран выбора остаётся на месте
+            self.assertLessEqual(len(out.toast), 200)          # лимит всплывающего окна Telegram
+            await s.db.close()
+        run(go())
+
+    def test_without_server_address_feature_explains_itself(self):
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            out = await do(s, 100, cfg=CFG, callback="me:wg:ios")
+            self.assertTrue(out.alert)
+            self.assertIn("недоступен", out.toast)
+            await s.db.close()
+        run(go())
+
+
+class IphoneInstructionTests(unittest.TestCase):
+    def test_instruction_has_store_copy_and_personal_code(self):
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            out = await do(s, 100, callback="me:wg:ios")
+            text = texts(out)
+            for step in ("1. Установите Scriptable", "2. Скопируйте код", "3. Вставьте код", "4. Добавьте виджет",
+                         "5. Выберите скрипт"):
+                self.assertIn(step, text)
+            self.assertTrue(any(b.url == widget.APP_STORE_URL for b in buttons(out)))
+            code = copied(out)
+            self.assertLessEqual(len(code), 256)
+            self.assertIn(f"{BASE}/w/w.js", code)
+            token = token_of(code)
+            self.assertTrue(widget.TOKEN_RE.fullmatch(token))
+            self.assertEqual(int((await s.repo.widget_owner(token))["user_id"]), 100)
+            self.assertNotIn(token, text)                      # код не светится в тексте сообщения
+            # Тот же код при повторном открытии: виджет, уже стоящий на телефоне, не ломается.
+            self.assertEqual(copied(await do(s, 100, callback="me:wg:ios")), code)
+            self.assertIn("me:wg", datas(out))
+            await s.db.close()
+        run(go())
+
+    def test_preview_picture(self):
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            self.assertIn("me:wg:look", datas(await do(s, 100, callback="me:wg:ios")))
+            out = await do(s, 100, callback="me:wg:look")
+            self.assertTrue(out.screen.photo_path.endswith("preview.jpg"))
+            self.assertTrue(widget.PREVIEW_PATH.is_file())
+            self.assertLessEqual(len(texts(out)), 1024)          # подпись к фото в Telegram
+            self.assertIn("me:wg:ios", datas(out))
+            await s.db.close()
+        run(go())
+
+    def test_code_as_text_for_old_telegram(self):
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            code = copied(await do(s, 100, callback="me:wg:ios"))
+            out = await do(s, 100, callback="me:wg:txt")
+            self.assertIn("<pre>", texts(out))
+            self.assertIn(token_of(code), texts(out))
+            self.assertIn("me:wg:ios", datas(out))
+            await s.db.close()
+        run(go())
+
+    def test_new_code_asks_first_then_replaces_old(self):
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            old = token_of(copied(await do(s, 100, callback="me:wg:ios")))
+            out = await do(s, 100, callback="me:wg:new")
+            self.assertIn("me:wg:new:y", datas(out))
+            self.assertIsNotNone(await s.repo.widget_owner(old))   # пока не подтвердили — старый работает
+            out = await do(s, 100, callback="me:wg:new:y")
+            new = token_of(copied(out))
+            self.assertNotEqual(new, old)
+            self.assertIsNone(await s.repo.widget_owner(old))
+            self.assertTrue(out.alert)
+            await s.db.close()
+        run(go())
+
+    def test_codes_are_personal(self):
+        async def go():
+            s = await Sim().setup(); await s.register(100); await s.register(101, fio="Кузнецов Пётр Ильич")
+            a = token_of(copied(await do(s, 100, callback="me:wg:ios")))
+            b = token_of(copied(await do(s, 101, callback="me:wg:ios")))
+            self.assertNotEqual(a, b)
+            await s.db.close()
+        run(go())
+
+    def test_forget_me_kills_the_code(self):
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            token = token_of(copied(await do(s, 100, callback="me:wg:ios")))
+            await s.repo.forget_user(100)
+            self.assertIsNone(await s.repo.widget_owner(token))
+            await s.db.close()
+        run(go())
+
+    def test_loader_fits_copy_button(self):
+        self.assertLessEqual(len(widget.loader_code("A" * 16, BASE)), widget.COPY_LIMIT)
+
+
+class WidgetServerTests(unittest.TestCase):
+    async def client(self, s, now=NOW):
+        c = TestClient(TestServer(widget_server.build_app(s.repo, BASE, now=lambda: now)))
+        await c.start_server()
+        return c
+
+    def test_script_is_served_with_server_address(self):
+        async def go():
+            s = await Sim().setup()
+            c = await self.client(s)
+            r = await c.get("/w/w.js")
+            self.assertEqual(r.status, 200)
+            body = await r.text()
+            self.assertIn(widget.SCRIPT_MARK, body)          # по этой строке загрузчик узнаёт виджет
+            self.assertIn(f'const API = "{BASE}/w/";', body)
+            self.assertTrue(body.startswith("(async () => {"))
+            await c.close(); await s.db.close()
+        run(go())
+
+    def test_schedule_by_code(self):
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            token = await s.repo.widget_token(100)
+            c = await self.client(s)
+            r = await c.get(f"/w/{token}")
+            self.assertEqual(r.status, 200)
+            data = await r.json()
+            self.assertEqual(data["group"], "ИС-11")
+            self.assertEqual(data["days"][0]["date"], "2026-10-14")
+            first = data["days"][0]["lessons"][0]
+            self.assertEqual((first["subject"], first["start"], first["end"], first["room"], first["status"]),
+                             ("Математика", "08:30", "10:05", "310", "ok"))
+            self.assertEqual(datetime.fromisoformat(first["starts_at"]), at("2026-10-14", "08:30"))
+            self.assertEqual([d["date"] for d in data["days"]],
+                             ["2026-10-14", "2026-10-15", "2026-10-16", "2026-10-21", "2026-10-22"])
+            self.assertIn("hw_pending", data)
+            await c.close(); await s.db.close()
+        run(go())
+
+    def test_unknown_or_revoked_code_gets_message(self):
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            token = await s.repo.widget_token(100)
+            await s.repo.widget_token(100, reset=True)
+            c = await self.client(s)
+            for path in (f"/w/{token}", "/w/not-a-real-code-at-all", "/w/x"):
+                data = await (await c.get(path)).json()
+                self.assertIn("message", data, path)
+                self.assertNotIn("days", data)
+            await c.close(); await s.db.close()
+        run(go())
+
+    def test_stopped_bot_and_no_group(self):
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            token = await s.repo.widget_token(100)
+            c = await self.client(s)
+            await s.repo.update_user(100, bot_blocked=1)
+            data = await (await c.get(f"/w/{token}")).json()
+            self.assertEqual(data["message"]["title"], "Бот остановлен")
+            await s.repo.update_user(100, bot_blocked=0, group_id=None)
+            data = await (await c.get(f"/w/{token}")).json()
+            self.assertIn("группу", data["message"]["title"])
+            await c.close(); await s.db.close()
+        run(go())
+
+    def test_cancelled_pair_is_marked(self):
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            gid = (await s.repo.get_user(100))["group_id"]
+            await s.repo.db.execute(
+                "INSERT INTO group_schedule_changes (group_id, chat_id, day, lesson_num, subject, action, start_t, "
+                "end_t, author_id, author_label, source_message_id, status, created_at) VALUES "
+                "(?, -1, '2026-10-14', 3, 'История', 'cancel', '14:00', '15:35', 100, 'староста', 1, 'applied', 0)", gid)
+            token = await s.repo.widget_token(100)
+            c = await self.client(s)
+            data = await (await c.get(f"/w/{token}")).json()
+            history = data["days"][0]["lessons"][2]
+            self.assertEqual((history["subject"], history["status"]), ("История", "cancelled"))
+            await c.close(); await s.db.close()
+        run(go())
+
+    def test_rate_limit(self):
+        limit = widget_server.RateLimit(limit=2, window=60)
+        self.assertTrue(limit.allow("ip", 0))
+        self.assertTrue(limit.allow("ip", 1))
+        self.assertFalse(limit.allow("ip", 2))
+        self.assertTrue(limit.allow("other", 2))
+        self.assertTrue(limit.allow("ip", 61))
+
+
+async def tap(s, uid, payload, now):
+    return await do(s, uid, now=now, command="start", args=payload)
+
+
+def opened_day(out) -> date:
+    """День, который показывает экран: его соседи — в кнопках «‹ вчера» и «завтра ›»."""
+    days = sorted({d[4:14] for d in datas(out) if d and d.startswith("s:d:20")})
+    prev, nxt = date.fromisoformat(days[0]), date.fromisoformat(days[-1])
+    assert nxt - prev == timedelta(days=2), days
+    return prev + timedelta(days=1)
+
+
+class WidgetTapTests(unittest.TestCase):
+    """Нажатие на виджет: t.me/бот?start=d20261015 | dn | hw | menu."""
+
+    def check(self, payload, now, expected):
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            out = await tap(s, 100, payload, now)
+            self.assertEqual(opened_day(out), date.fromisoformat(expected), payload)
+            await s.db.close()
+        run(go())
+
+    def test_future_day_opens_as_is(self):
+        self.check("d20261015", at("2026-10-14", "12:00"), "2026-10-15")
+        self.check("d20261021", at("2026-10-14", "12:00"), "2026-10-21")
+
+    def test_today_while_pairs_remain(self):
+        self.check("dn", at("2026-10-14", "07:00"), "2026-10-14")         # до первой пары
+        self.check("dn", at("2026-10-14", "15:00"), "2026-10-14")         # идёт последняя пара
+        self.check("d20261014", at("2026-10-14", "12:00"), "2026-10-14")  # перерыв, впереди 14:00
+
+    def test_after_last_pair_opens_next_study_day(self):
+        self.check("dn", at("2026-10-14", "15:35"), "2026-10-15")
+        self.check("d20261014", at("2026-10-14", "20:00"), "2026-10-15")  # виджет не успел обновиться
+
+    def test_weekend_and_gaps_are_skipped(self):
+        self.check("dn", at("2026-10-16", "18:00"), "2026-10-21")         # пятница вечером → среда
+        self.check("dn", at("2026-10-18", "10:00"), "2026-10-21")         # воскресенье
+
+    def test_stale_or_broken_links_fall_back_to_smart_day(self):
+        self.check("d20261013", at("2026-10-14", "12:00"), "2026-10-14")  # вчерашний день
+        self.check("d20261013", at("2026-10-14", "18:00"), "2026-10-15")
+        self.check("d20261340", at("2026-10-14", "12:00"), "2026-10-14")  # нет такой даты
+        self.check("d20271014", at("2026-10-14", "12:00"), "2026-10-14")  # слишком далеко
+
+    def test_no_pairs_ahead_opens_tomorrow(self):
+        self.check("dn", at("2026-10-22", "18:00"), "2026-10-23")
+
+    def test_homework_and_menu(self):
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            out = await tap(s, 100, "hw", at("2026-10-14", "12:00"))
+            self.assertTrue(any(d and d.startswith("h:") for d in datas(out)), datas(out))
+            out = await tap(s, 100, "menu", at("2026-10-14", "12:00"))
+            self.assertIn("s:d:today", datas(out))
+            await s.db.close()
+        run(go())
+
+    def test_new_user_gets_registration(self):
+        async def go():
+            s = await Sim().setup()
+            out = await tap(s, 300, "d20261015", at("2026-10-14", "12:00"))
+            self.assertFalse(any(d and d.startswith("s:d:20") for d in datas(out)))
+            self.assertTrue(texts(out))
+            await s.db.close()
+        run(go())
+
+    def test_link_survives_consent(self):
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            await s.repo.set_setting("consent_required", "1")
+            await s.repo.update_user(100, consent_at=0, consent_ver="")
+            now = at("2026-10-14", "20:00")
+            out = await tap(s, 100, "dn", now)
+            self.assertIn("pd:ok:dn", datas(out))
+            out = await do(s, 100, now=now, callback="pd:ok:dn")
+            self.assertEqual(opened_day(out), date(2026, 10, 15))
+            await s.db.close()
+        run(go())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -705,6 +705,43 @@ function serveStatic(req, res, pathname) {
   });
 }
 
+// --- Виджет iPhone ---
+// Расписание для виджета хранит бот (Python), он слушает только 127.0.0.1:WIDGET_PORT.
+// Снаружи виден лишь этот сервер, поэтому /w/… пересылаем боту как есть.
+const WIDGET_PORT = Number(process.env.WIDGET_PORT) || 8091;
+const WIDGET_MAX = 512 * 1024;
+
+function proxyWidget(req, res, pathname) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return send(req, res, 405, 'Method Not Allowed', { Allow: 'GET, HEAD' });
+  if (!/^\/w\/[A-Za-z0-9_.-]{1,64}$/.test(pathname)) return json(req, res, 404, { error: 'not_found' });
+  const upstream = http.request({
+    host: '127.0.0.1', port: WIDGET_PORT, path: pathname, method: req.method, timeout: 15000,
+    headers: { 'X-Forwarded-For': clientIp(req), Accept: req.headers.accept || '*/*' },
+  }, (up) => {
+    const chunks = [];
+    let size = 0;
+    up.on('data', (c) => {
+      size += c.length;
+      if (size > WIDGET_MAX) { up.destroy(); return; }
+      chunks.push(c);
+    });
+    up.on('end', () => {
+      if (res.headersSent || size > WIDGET_MAX) return;
+      send(req, res, up.statusCode || 502, req.method === 'HEAD' ? undefined : Buffer.concat(chunks), {
+        'Content-Type': up.headers['content-type'] || 'application/octet-stream',
+        'Cache-Control': up.headers['cache-control'] || 'no-store',
+      });
+    });
+    const fail = () => { if (!res.headersSent) json(req, res, 502, { error: 'unavailable' }); };
+    up.on('error', fail);
+    up.on('close', fail);
+  });
+  // Без поля message: виджет покажет сохранённое расписание, а не сотрёт его.
+  upstream.on('timeout', () => upstream.destroy(new Error('timeout')));
+  upstream.on('error', () => { if (!res.headersSent) json(req, res, 502, { error: 'unavailable' }); });
+  upstream.end();
+}
+
 // --- Сервер ---
 const ERROR_STATUS = { invalid: 400, wrong_credentials: 401, not_mapped: 501, unavailable: 502, bad_response: 502, no_session: 502, too_large: 502, bad_url: 502, redirect_loop: 502 };
 
@@ -713,6 +750,8 @@ const server = http.createServer(async (req, res) => {
   try { pathname = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { return send(req, res, 400, 'Bad Request'); }
 
   if (pathname === '/health') return send(req, res, 200, 'ok', { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+
+  if (pathname.startsWith('/w/')) return proxyWidget(req, res, pathname);
 
   if (pathname.startsWith('/api/')) {
     try {
