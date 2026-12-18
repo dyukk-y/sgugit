@@ -392,7 +392,11 @@ async def on_cb_hw(ctx: Ctx, parts: list[str]) -> Out:
         page = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 0
         mode = parts[2] if len(parts) > 2 else "active"
         return Out(screen=await list_screen(ctx, page, mode), clear_state=True)
-    if act == "d" and len(parts) > 1:
+    if act == "d" and len(parts) > 1 and re.fullmatch(r"\d{4}-\d{2}-\d{2}", parts[1]):
+        try:
+            tu.parse_iso(parts[1])
+        except ValueError:
+            return Out(screen=await list_screen(ctx, 0, "active"), clear_state=True)
         return Out(screen=await day_list_screen(ctx, parts[1]))
     if act == "v" and len(parts) > 1 and parts[1].isdigit():
         mode = parts[2] if len(parts) > 2 and parts[2] in ("active", "done", "all") else "active"

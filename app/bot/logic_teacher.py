@@ -271,6 +271,8 @@ async def calendar_screen(ctx: Ctx, ym: str) -> Screen:
     try:
         year, month = (int(x) for x in ym.split("-"))
         first = date(year, month, 1)
+        if not 2000 <= first.year <= 2100:  # подделанная кнопка «0001-01» / «9999-12»
+            raise ValueError(ym)
     except (ValueError, TypeError):
         first = ctx.today.replace(day=1)
     last_day = calendar.monthrange(first.year, first.month)[1]
