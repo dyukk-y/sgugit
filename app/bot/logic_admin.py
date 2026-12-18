@@ -266,6 +266,27 @@ def _switches_screen(ctx: Ctx) -> Screen:
     return Screen("\n".join(lines), kb)
 
 
+async def unanswered_screen(ctx: Ctx, days: int) -> Screen:
+    """Чему бота доучить: живые вопросы, на которые он не нашёл ответа.
+    Кто спрашивал, не показываем — для разбора это не нужно."""
+    items, total = await ctx.repo.unanswered_questions(tu.now_ts() - days * 86400)
+    period = "неделю" if days == 7 else "30 дней"
+    lines = [f"<b>🤔 Что бот не понял за {period}</b>"]
+    if not items:
+        lines.append("Таких вопросов нет — бот понял всё 🎉")
+    else:
+        lines.append(f"Всего {total}, похожие склеены. Сверху — что спрашивали чаще.")
+        lines.append("")
+        for it in items:
+            text = it["text"] if len(it["text"]) <= 90 else it["text"][:89] + "…"
+            times = f" ×{it['n']}" if it["n"] > 1 else ""
+            lines.append(f"• «{fm.esc(text)}»{times}")
+        lines += ["", "<i>Кто спрашивал, здесь не видно. Старше полугода записи стираются сами.</i>"]
+    chips = [Btn("7 дней", "ad:unk:7", style="primary" if days == 7 else None),
+             Btn("30 дней", "ad:unk:30", style="primary" if days == 30 else None)]
+    return Screen("\n".join(lines), [chips, nav("ad:stats")])
+
+
 async def status_screen(ctx: Ctx) -> Screen:
     """Короткая сводка «всё ли в порядке»: синхронизация, бэкап, очередь дел."""
     repo = ctx.repo
@@ -731,7 +752,11 @@ async def on_cb(ctx: Ctx, parts: list[str]) -> Out:
                 f"Группы: {s['groups']} · занятий в базе: {s['lessons']}\nПреподавателей: {s['teachers']} · оценок: {s['ratings']}\n"
                 f"Опубликовано заданий: {s['hw']}\nЗаблокировано аккаунтов: {s['banned']}\n\n<b>Аналитика за 7 дней</b>\nПопулярные события: {fm.esc(popular)}\nВопросы без ответа: {unanswered} · ориентировочная доля: {ratio:.1f}%\n"
                 f"Синхронизация расписания: {last_s}")
-        return Out(screen=Screen(text, [nav("ad:menu")]))
+        return Out(screen=Screen(text, [[Btn(f"🤔 Что бот не понял · {unanswered}", "ad:unk:7")], nav("ad:menu")]))
+    if act == "unk":
+        if not _need(ctx, "stats"):
+            return _deny()
+        return Out(screen=await unanswered_screen(ctx, 30 if arg == "30" else 7))
 
     # ---- пользователи ----
     if act == "u":

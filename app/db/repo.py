@@ -1344,6 +1344,24 @@ class Repo:
         await self.db.execute("INSERT INTO audit (ts, actor, action, details) VALUES (?, ?, ?, ?)",
                               now_ts(), actor, action, details[:500], volatile=True)
 
+    async def unanswered_questions(self, since: int, limit: int = 25) -> tuple[list[dict], int]:
+        """Вопросы, на которые бот ответил «Не понял», — без того, кто спрашивал.
+        Одинаковые по смыслу («Когда физика?» и «когда физика») склеиваются в одну строку."""
+        rows = await self.db.fetchall(
+            "SELECT detail, created_at FROM analytics_events WHERE event = 'unanswered' AND created_at >= ?", since)
+        groups: dict[str, dict] = {}
+        for r in rows:
+            text = " ".join(str(r["detail"] or "").split())
+            key = text.lower().strip(" ?!.,…")
+            if not key:
+                continue
+            g = groups.setdefault(key, {"text": text, "n": 0, "last": 0})
+            g["n"] += 1
+            if int(r["created_at"]) >= g["last"]:
+                g["last"], g["text"] = int(r["created_at"]), text
+        top = sorted(groups.values(), key=lambda g: (-g["n"], -g["last"]))
+        return top[:limit], len(rows)
+
     async def list_audit(self, limit: int = 15, actions: tuple[str, ...] = ()) -> list[dict]:
         if not actions:
             return await self.db.fetchall("SELECT * FROM audit ORDER BY id DESC LIMIT ?", limit)
