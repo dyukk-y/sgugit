@@ -1,5 +1,5 @@
 # Локальный запуск: docker compose up --build
-# На Bothost этот файл не используется — там свой контейнер и HTTPS-прокси.
+# На хостинге обычно не нужен: там свой контейнер и HTTPS-прокси.
 services:
   db:
     image: postgres:16-alpine

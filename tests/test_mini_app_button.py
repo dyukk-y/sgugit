@@ -10,7 +10,7 @@ from app.config import load_settings
 
 class MiniAppButtonTests(unittest.TestCase):
     def test_web_app_button_is_rendered_as_telegram_web_app(self):
-        url = "https://sgugit.bothost.tech"
+        url = "https://bot.example.com"
         markup = to_markup([[Btn("Личный кабинет", web_app_url=url)]])
 
         self.assertIsNotNone(markup)
@@ -25,17 +25,17 @@ class MiniAppButtonTests(unittest.TestCase):
         env = {
             "BOT_TOKEN": "test-token",
             "SUPERADMIN_ID": "1",
-            "MINI_APP_URL": "https://sgugit.bothost.tech/",
+            "MINI_APP_URL": "https://bot.example.com/",
         }
         with patch.dict(os.environ, env, clear=True):
             settings = load_settings()
-        self.assertEqual(settings.mini_app_url, "https://sgugit.bothost.tech")
+        self.assertEqual(settings.mini_app_url, "https://bot.example.com")
 
     def test_mini_app_url_rejects_non_https(self):
         env = {
             "BOT_TOKEN": "test-token",
             "SUPERADMIN_ID": "1",
-            "MINI_APP_URL": "http://sgugit.bothost.tech",
+            "MINI_APP_URL": "http://bot.example.com",
         }
         with patch.dict(os.environ, env, clear=True):
             settings = load_settings()

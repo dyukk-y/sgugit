@@ -1,5 +1,5 @@
 'use strict';
-// Настройки берутся только из переменных окружения (на Bothost — из панели).
+// Настройки берутся только из переменных окружения.
 // Файл .env читается при локальном запуске; в репозиторий он не попадает (.gitignore).
 
 const fs = require('fs');
@@ -80,7 +80,7 @@ const config = Object.freeze({
   // Бот, к которому прикреплено приложение (для подписи в интерфейсе).
   botUsername: (process.env.BOT_USERNAME || 'SgugitScheduleBot').trim().replace(/^@/, '').replace(/[^\w]/g, '').slice(0, 64),
 
-  // Сервер за HTTPS-прокси (Bothost): доверять X-Forwarded-For для лимитов.
+  // Сервер за HTTPS-прокси хостинга: доверять X-Forwarded-For для лимитов.
   trustProxy: bool('TRUST_PROXY', true),
 
   // Автовход («Запомнить меня»): секретный ключ сервера, 32 байта в base64 или hex.

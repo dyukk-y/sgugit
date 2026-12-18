@@ -84,7 +84,7 @@ async def run_miniapp(alert=None) -> None:
         log.error("Mini App завершился с кодом %s, перезапуск через 5 с", code)
         if alert is not None and watch.record(time.monotonic()):
             await alert(f"⚠️ Mini App (личный кабинет) падает: {len(watch.crashes)} раза за 10 минут, "
-                        f"последний код {code}. Бот работает, кабинет — с перебоями. Загляните в логи Bothost.")
+                        f"последний код {code}. Бот работает, кабинет — с перебоями. Загляните в логи сервера.")
         await asyncio.sleep(5)
 
 
@@ -140,7 +140,7 @@ async def main() -> None:
     await repo.load_settings()
     ui_flags.apply(repo)
     bot = Bot(token=cfg.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
-    # NB: на Bothost при старте бывает «Connection reset by peer» от api.telegram.org —
+    # NB: при старте бывает «Connection reset by peer» от api.telegram.org —
     # это сеть, не код: контейнер перезапускается и через пару секунд бот поднимается.
     me = await bot.get_me()
     try:

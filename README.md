@@ -86,7 +86,7 @@ python -m app.main
 docker compose up --build
 ```
 
-**Bothost** — один контейнер из `Dockerfile`: бот на long polling, Mini App на порту `$PORT`, база в `/app/data`. Пошагово — [docs/DEPLOY.md](docs/DEPLOY.md).
+**Хостинг** — любой, где запускается Docker: один контейнер из `Dockerfile`, бот на long polling, Mini App на порту `$PORT`, база в `/app/data`. Пошагово — [docs/DEPLOY.md](docs/DEPLOY.md).
 
 > [!IMPORTANT]
 > Перед обновлением — бэкап `/app/data`. Миграции только добавляют таблицы и колонки, путь к базе не менять.
@@ -154,7 +154,7 @@ GitHub Actions гоняет всё это на каждый push в `main` и н
 
 | | |
 |---|---|
-| [docs/DEPLOY.md](docs/DEPLOY.md) | деплой на Bothost, выключатели, откат |
+| [docs/DEPLOY.md](docs/DEPLOY.md) | деплой, выключатели, откат |
 | [docs/IMPORT_FORMAT.md](docs/IMPORT_FORMAT.md) | формат CSV/XLSX для ручного импорта |
 | [docs/SITE_PARSER.md](docs/SITE_PARSER.md) | как разбирается сайт расписания |
 | [docs/TEACHER_PHOTOS.md](docs/TEACHER_PHOTOS.md) | фото преподавателей |
