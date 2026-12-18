@@ -17,7 +17,7 @@ from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_applicati
 from aiohttp import web
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
-from aiogram.exceptions import TelegramAPIError
+from aiogram.exceptions import TelegramAPIError, TelegramNetworkError
 from aiogram.types import BotCommand, BotCommandScopeAllGroupChats, BotCommandScopeAllPrivateChats, ChatAdministratorRights, ErrorEvent
 
 from app import timeutil as tu, widget_server
@@ -129,6 +129,24 @@ async def set_inline_placeholder(bot: Bot, enabled: bool) -> None:
         log.info("Подсказку инлайн-режима не установили: %s", e)
 
 
+STARTUP_RETRY_DELAYS = (2, 4, 8, 15, 30)
+
+
+async def get_me_with_retry(bot: Bot, delays=STARTUP_RETRY_DELAYS):
+    """get_me с повторами: при старте api.telegram.org иногда рвёт соединение
+    («Connection reset by peer»). Раньше бот падал, оставляя незакрытую сессию,
+    и поднимался только после перезапуска контейнера."""
+    for attempt, delay in enumerate((*delays, None), start=1):
+        try:
+            return await bot.get_me()
+        except (TelegramNetworkError, asyncio.TimeoutError) as e:
+            if delay is None:
+                await bot.session.close()
+                raise
+            log.warning("Telegram недоступен при старте (попытка %s): %s — повтор через %s с", attempt, e, delay)
+            await asyncio.sleep(delay)
+
+
 async def main() -> None:
     cfg = load_settings()
     logging.basicConfig(level=getattr(logging, cfg.log_level, logging.INFO),
@@ -141,9 +159,11 @@ async def main() -> None:
     await repo.load_settings()
     ui_flags.apply(repo)
     bot = Bot(token=cfg.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
-    # NB: при старте бывает «Connection reset by peer» от api.telegram.org —
-    # это сеть, не код: контейнер перезапускается и через пару секунд бот поднимается.
-    me = await bot.get_me()
+    try:
+        me = await get_me_with_retry(bot)
+    except Exception:
+        await db.close()
+        raise
     try:
         # Права, которые Telegram предложит при добавлении бота админом.
         # Владелец группы всё равно может их поменять.
