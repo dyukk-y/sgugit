@@ -27,6 +27,17 @@ class MobileLayoutTests(unittest.TestCase):
             await s.db.close()
         run(go())
 
+    def test_calendar_header_is_one_row(self):
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            day = await s.do(100, callback="s:d:today")
+            cal = next(b.data for r in day.screen.kb for b in r if b.text == "📆")
+            out = await s.do(100, callback=cal)
+            head = _mobile_rows(out.screen.kb)[0]
+            self.assertEqual([b.text for b in head], ["‹ Сен", "Окт 2026", "Ноя ›"])
+            await s.db.close()
+        run(go())
+
     def test_main_menu(self):
         async def go():
             s = await Sim().setup(); await s.register(100)

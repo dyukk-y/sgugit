@@ -44,6 +44,14 @@ def label_btn(text: str) -> Btn:
     return Btn(text, "noop", disabled=True)
 
 
+def month_row(first: date, prev_m: date, next_m: date, prev_data: str, next_data: str) -> list[Btn]:
+    """Шапка календаря «‹ Сен · Окт 2026 · Ноя ›». Короткие названия месяцев нужны,
+    чтобы ряд из трёх кнопок не развалился на телефоне в три строки (см. tg._mobile_rows)."""
+    short = lambda d: tu.MONTHS_NOM[d.month - 1][:3]  # noqa: E731
+    return [Btn(f"‹ {short(prev_m)}", prev_data), label_btn(f"{short(first)} {first.year}"),
+            Btn(f"{short(next_m)} ›", next_data)]
+
+
 Kb = list[list[Btn]]
 
 

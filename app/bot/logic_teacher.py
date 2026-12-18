@@ -6,7 +6,7 @@ import re
 from datetime import date, timedelta
 
 from app import timeutil as tu
-from app.bot.core import Btn, Ctx, Kb, Out, Screen, home_btn, label_btn, nav
+from app.bot.core import Btn, Ctx, Kb, Out, Screen, home_btn, label_btn, month_row, nav
 from app.bot import logic_find
 from app.db.repo import name_parts
 from app.services import format as fm
@@ -282,9 +282,8 @@ async def calendar_screen(ctx: Ctx, ym: str) -> Screen:
         have = {l["day"] for l in rows if not l.get("cancelled")}
     prev_m = (first - timedelta(days=1)).replace(day=1)
     next_m = (first + timedelta(days=last_day)).replace(day=1)
-    kb: Kb = [[Btn("◀", f"p:cal:{prev_m.year}-{prev_m.month:02d}"),
-               label_btn(f"{tu.MONTHS_NOM[first.month - 1]} {first.year}"),
-               Btn("▶", f"p:cal:{next_m.year}-{next_m.month:02d}")],
+    kb: Kb = [month_row(first, prev_m, next_m, f"p:cal:{prev_m.year}-{prev_m.month:02d}",
+                        f"p:cal:{next_m.year}-{next_m.month:02d}"),
               [label_btn(x) for x in tu.DAYS_SHORT]]
     row: list[Btn] = [label_btn(" ")] * first.weekday()
     for n in range(1, last_day + 1):

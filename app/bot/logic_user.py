@@ -6,7 +6,7 @@ from datetime import date, timedelta
 
 from app import timeutil as tu
 from app.bot import logic_schedule as ls, logic_teacher
-from app.bot.core import Btn, Ctx, Kb, Out, Screen, danger_btn, home_btn, label_btn, nav
+from app.bot.core import Btn, Ctx, Kb, Out, Screen, danger_btn, home_btn, label_btn, month_row, nav
 from app.db.repo import canonical_group_name, norm_group
 from app.services import format as fm
 from app.services.fio import validate_fio
@@ -577,7 +577,7 @@ def _teacher_kb(ctx: Ctx, d: date | None) -> Kb:
     return [
         [Btn(f"‹ {day_label(prev_d)}", f"me:ft:{tu.iso(prev_d)}"), Btn("📆", f"me:ftc:{day:%Y-%m}"),
          Btn(f"{day_label(next_d)} ›", f"me:ft:{tu.iso(next_d)}")],
-        [Btn("Сегодня", f"me:ft:{tu.iso(ctx.today)}", style="primary" if d == ctx.today else None),
+        [Btn("Сегодня", f"me:ft:{tu.iso(ctx.today)}", style="primary" if day == ctx.today else None),
          Btn("Завтра", f"me:ft:{tu.iso(tomorrow)}", style="primary" if d == tomorrow else None),
          Btn("Неделя", f"me:ftw:{tu.iso(tu.monday_of(day))}")],
         [Btn("🔎 Другой преподаватель", "me:findt")],
@@ -650,8 +650,7 @@ async def _teacher_nav(ctx: Ctx, act: str, arg: str) -> Out:
     busy = {l["day"] for l in await ctx.repo.teacher_lessons(surname, initials, tu.iso(first), tu.iso(last))}
     prev_m = (first - timedelta(days=1)).replace(day=1)
     next_m = (last + timedelta(days=1))
-    kb: Kb = [[Btn("◀", f"me:ftc:{prev_m:%Y-%m}"), label_btn(f"{tu.MONTHS_NOM[first.month - 1]} {first.year}"),
-               Btn("▶", f"me:ftc:{next_m:%Y-%m}")],
+    kb: Kb = [month_row(first, prev_m, next_m, f"me:ftc:{prev_m:%Y-%m}", f"me:ftc:{next_m:%Y-%m}"),
               [label_btn(x) for x in tu.DAYS_SHORT]]
     row: list[Btn] = [label_btn(" ")] * first.weekday()
     for dnum in range(1, last_day + 1):

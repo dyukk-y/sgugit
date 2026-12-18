@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta
 
 from app import timeutil as tu
 from app.bot import logic_find
-from app.bot.core import Btn, Ctx, Kb, Screen, home_btn, label_btn
+from app.bot.core import Btn, Ctx, Kb, Screen, home_btn, label_btn, month_row
 from app.services import format as fm
 from app.services.nlu import Intent
 
@@ -245,9 +245,8 @@ async def calendar_screen(ctx: Ctx, ym: str, other: int | None = None) -> Screen
     sfx = _sfx(other)
     prev_m = (first - timedelta(days=1)).replace(day=1)
     next_m = (first + timedelta(days=last_day)).replace(day=1)
-    kb: Kb = [[Btn("◀", f"s:c:{prev_m.year}-{prev_m.month:02d}{sfx}"),
-               label_btn(f"{tu.MONTHS_NOM[first.month - 1]} {first.year}"),
-               Btn("▶", f"s:c:{next_m.year}-{next_m.month:02d}{sfx}")],
+    kb: Kb = [month_row(first, prev_m, next_m, f"s:c:{prev_m.year}-{prev_m.month:02d}{sfx}",
+                        f"s:c:{next_m.year}-{next_m.month:02d}{sfx}"),
               [label_btn(x) for x in tu.DAYS_SHORT]]
     row: list[Btn] = [label_btn(" ")] * first.weekday()
     for dnum in range(1, last_day + 1):
