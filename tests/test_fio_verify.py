@@ -57,7 +57,7 @@ class FioVerify(unittest.TestCase):
             s = await Sim().setup()
             await s.repo.set_setting("fio_need_known_surname", "0")
             await s.register(100, "Зубаиров Тимур Айратович", roster_evidence=False)
-            self.assertEqual((await s.repo.get_user(100))["fio_status"], "pending")  # loose validation does not replace roster evidence
+            self.assertEqual((await s.repo.get_user(100))["fio_status"], "pending")  # мягкая проверка не заменяет совпадение со списком группы
             await s.db.close()
         run(go())
 

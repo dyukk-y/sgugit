@@ -1,4 +1,4 @@
-"""Delivery/retry tests for scheduled group-chat answers with real aiogram types."""
+"""Отложенные ответы в группе: доставка и повторы, на настоящих типах aiogram."""
 import asyncio
 import unittest
 from types import SimpleNamespace

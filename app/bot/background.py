@@ -23,7 +23,7 @@ log = logging.getLogger(__name__)
 
 
 def _sync_is_fresh(last_ok: int, max_age: int, now: int | None = None) -> bool:
-    """Whether persisted schedule data is recent enough to skip startup fetching."""
+    """Расписание в базе достаточно свежее — при старте сайт можно не дёргать."""
     if last_ok <= 0 or max_age <= 0:
         return False
     current = tu.now_ts() if now is None else now

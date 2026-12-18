@@ -25,7 +25,7 @@ class SessionReminders(unittest.TestCase):
             group = await repo.get_or_create_group("ИС-11")
             await repo.update_user(501, group_id=group["id"])
 
-            # The migration default must leave notifications disabled for existing/new users.
+            # После миграции уведомления о сессии выключены у всех — и у старых, и у новых.
             user = await repo.get_user(501)
             self.assertEqual(user["session_notify"], 0)
 

@@ -62,9 +62,9 @@ class Screen:
     # Telegram Rich Messages — основной формат всех экранов. Для отдельных
     # технических/совместимых сообщений можно явно передать rich=False.
     rich: bool = True
-    html_content: bool = False  # HTML source may be longer than the rendered Telegram text
-    photo_url: str | None = None  # optional official remote portrait
-    photo_path: str | None = None  # optional original teacher portrait stored on the host
+    html_content: bool = False  # исходный HTML длиннее того, что покажет Telegram
+    photo_url: str | None = None  # фото с сайта вуза, если есть
+    photo_path: str | None = None  # своё фото преподавателя из data/teacher_photos
 
 
 @dataclass
@@ -76,10 +76,10 @@ class Out:
     state_data: dict | None = None
     clear_state: bool = False
     notify: list[tuple[int, Screen]] = field(default_factory=list)
-    notify_media: list[tuple] = field(default_factory=list)  # uid, file_id, kind, caption
-    notify_timed: list[tuple[int, Screen, int]] = field(default_factory=list)  # chat_id, screen, delete_after_seconds
+    notify_media: list[tuple] = field(default_factory=list)  # (uid, file_id, тип, подпись)
+    notify_timed: list[tuple[int, Screen, int]] = field(default_factory=list)  # (chat_id, экран, удалить через N сек)
     file: tuple[str, bytes, str | None] | None = None
-    media: tuple[str, str, str | None, int | None] | None = None  # file_id, kind(photo/document/chat_photo), caption, homework_id
+    media: tuple[str, str, str | None, int | None] | None = None  # (file_id, photo/document/chat_photo, подпись, id задания)
     new_message: bool = False   # отправить отдельным сообщением, а не править экран
     broadcast_group: int | None = None  # служебное: массовая отправка
 

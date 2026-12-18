@@ -106,7 +106,7 @@ class LastLessonQueryTests(unittest.TestCase):
             self.assertIn("лекция", screen.text.casefold())
             self.assertNotIn("Петров", screen.text)
 
-            # Without a published assessment date, do not invent a "last before session" answer.
+            # Нет даты зачёта на сайте — «последнюю перед сессией» не выдумываем.
             second_group = await repo.get_or_create_group("ПР-11")
             await repo.apply_lessons([
                 LessonRec("ПР-11", "2026-10-13", 1, "09:00", "10:30",

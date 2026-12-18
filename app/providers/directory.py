@@ -83,16 +83,16 @@ def parse_pagination(html: str, page_url: str) -> list[str]:
 
 
 def parse_teacher_page(html: str, page_url: str) -> tuple[str, str]:
-    """Extract the actual structural unit from a teacher card, preferring department links.
+    """Подразделение из карточки преподавателя, кафедра в приоритете.
 
-    SGUGiT cards include faculty/navigation links around the metadata. A broad ancestor
-    search can therefore accidentally return just «Факультет». Inspect the value paired
-    with «Наименование структурного подразделения» first and prefer /kafedry/ links.
+    Вокруг данных на карточке куча ссылок навигации, и широкий поиск легко
+    цепляет просто «Факультет». Поэтому сначала смотрим значение рядом с
+    «Наименование структурного подразделения» и берём ссылки на /kafedry/.
     """
     from bs4 import BeautifulSoup
 
     soup = BeautifulSoup(html, "lxml")
-    # Strongest signal: the official field label and its value in a table/list/dl layout.
+    # Самое надёжное — подпись поля и значение рядом (таблица, список, dl).
     labels = soup.find_all(string=re.compile(r"наименование\s+структурного\s+подразделения|структурное\s+подразделение", re.I))
     for node in labels:
         holder = node.parent
@@ -102,7 +102,7 @@ def parse_teacher_page(html: str, page_url: str) -> tuple[str, str]:
             if scope is None or not hasattr(scope, "find_all"):
                 continue
             links = ([scope] if getattr(scope, "name", None) == "a" and scope.get("href") else []) + scope.find_all("a", href=True)
-            # Never take a generic faculty link when an actual department link exists.
+            # Если есть ссылка на кафедру, общую ссылку на факультет не берём.
             dep = next((a for a in links if "/kafedry/" in a.get("href", "").lower()), None)
             if dep:
                 return _clean(dep.get_text(" ", strip=True)), urljoin(page_url, dep["href"])
@@ -110,12 +110,12 @@ def parse_teacher_page(html: str, page_url: str) -> tuple[str, str]:
                 value = _clean(a.get_text(" ", strip=True))
                 if value and re.search(r"кафедр", value, re.I):
                     return value, urljoin(page_url, a["href"])
-            # Structured label/value pairs often put the value in the next cell or dd.
+            # Значение часто лежит в соседней ячейке или в dd.
             value = _clean(scope.get_text(" ", strip=True), 300)
             value = re.sub(r"^.*?(?:наименование\s+структурного\s+подразделения|структурное\s+подразделение)\s*[:—–-]?\s*", "", value, flags=re.I)
             if value and re.search(r"кафедр", value, re.I):
                 return value, ""
-    # Plain-text metadata fallback (accept institutes/faculties, but never a generic label).
+    # Запасной вариант — по тексту (институт/факультет можно, голую подпись — нет).
     full = _clean(soup.get_text(" ", strip=True), 10000)
     m = re.search(r"(?:наименование\s+структурного\s+подразделения|структурное\s+подразделение)\s*[:—–-]?\s*(.{3,180}?)(?=\s+(?:уровень образования|адрес|ученая степень|учёная степень|перечень преподаваемых|сведения о)|$)", full, re.I)
     if m:

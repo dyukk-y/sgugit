@@ -12,7 +12,7 @@ class MigrationV14Tests(unittest.TestCase):
             await db.connect()
             try:
                 await migrate(db)
-                # Seed representative pre-v12 production rows before simulating an upgrade.
+                # Строки как в боевой базе до v12, потом обновляем.
                 await db.execute("INSERT INTO settings (k, v) VALUES (?, ?)", "keep_me", "unchanged")
                 await db.execute("INSERT INTO groups (id, name, norm, created_at) VALUES (?, ?, ?, ?)", 7, "ИС-21", "ис-21", 100)
                 await db.execute("INSERT INTO users (id, group_id, fio, created_at, last_seen) VALUES (?, ?, ?, ?, ?)", 101, 7, "Иванов Иван", 110, 120)

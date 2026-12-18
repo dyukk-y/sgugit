@@ -1,4 +1,4 @@
-"""Tests for rich admin broadcast keyboard construction."""
+"""Кнопки в рассылке админа."""
 import unittest
 
 from app.bot.logic_admin import _broadcast_markup

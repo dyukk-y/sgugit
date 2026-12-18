@@ -30,7 +30,7 @@ HEADER_KEYS = {
 
 
 def _expanded_rows(table) -> list[list[str]]:
-    """Expand rowspan/colspan into a rectangular grid; many schedule sites use merged cells."""
+    """Разворачивает rowspan/colspan в ровную сетку — в расписаниях сплошь объединённые ячейки."""
     grid: list[list[str]] = []
     pending: dict[int, tuple[int, str]] = {}
     for tr in table.find_all("tr"):
@@ -110,10 +110,9 @@ def parse_html(html: str, today: date) -> list[LessonRec]:
     soup = BeautifulSoup(html, "lxml")
     out: list[LessonRec] = []
 
-    # Current sgugit.ru schedule is not a table: it is rendered as
+    # Сейчас на sgugit.ru расписание не таблицей, а блоками:
     # .rasp_wrapper > .half_week > .date_info + .day > .day_hours.
-    # Parse this official structure first, preserving empty lesson slots as gaps
-    # (but do not create LessonRec rows for them).
+    # Разбираем сначала так; пустые слоты — это окна, LessonRec для них не создаём.
     title = soup.find("h1")
     group_match = GROUP_RE.search(_text(title)) if title else None
     page_group = group_match.group(1).upper().replace(" ", "-") if group_match else None
@@ -172,7 +171,7 @@ def parse_html(html: str, today: date) -> list[LessonRec]:
         if out:
             return out
 
-    # Fallback for older / alternative pages that expose schedule as a table.
+    # Старые страницы, где расписание ещё таблицей.
     for table in soup.find_all("table"):
         rows = _expanded_rows(table)
         header_idx, cols = None, {}
@@ -250,7 +249,7 @@ GROUP_URL_RE = re.compile(r"/raspisanie/group/(\d+)/?")
 GROUP_URL_CACHE_TTL = 7 * 86400
 
 def _load_group_url_cache(cache_path, now=None):
-    """Return validated cached URLs and whether the discovery scan is still fresh."""
+    """Проверенные ссылки из кэша и свежий ли ещё обход сайта."""
     import json
     import time
     try:

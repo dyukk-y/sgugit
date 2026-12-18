@@ -1,4 +1,4 @@
-"""Exact surname matching and safe suggestions for teacher lookup."""
+"""Поиск преподавателя: точная фамилия и осторожные подсказки."""
 import asyncio
 import unittest
 from datetime import date, datetime

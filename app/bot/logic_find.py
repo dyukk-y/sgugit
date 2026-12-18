@@ -17,7 +17,7 @@ _PHOTO_ROOT = Path(__file__).resolve().parents[2] / "data" / "teacher_photos"
 
 
 def _teacher_photo_path(name: str) -> str | None:
-    """Return an exact-name local portrait when the corresponding JPG is installed."""
+    """Локальное фото по точному ФИО, если такой JPG лежит в папке."""
     filename = f"{name}.jpg"
     if Path(filename).name != filename:
         return None
@@ -42,7 +42,7 @@ _NO_TEACHER_PHOTO = frozenset([
 
 
 def _teacher_photo_url(name: str) -> str | None:
-    """Return a raw GitHub URL only for supplied portraits; never invent missing photos."""
+    """Ссылка на фото в репозитории — только если фото реально есть, ничего не подставляем."""
     clean_name = (name or "").strip()
     if not clean_name or clean_name in _NO_TEACHER_PHOTO or Path(clean_name).name != clean_name:
         return None
@@ -57,7 +57,7 @@ def _norm_surname(value: str) -> str:
 
 
 def _possible_teacher_names(staff: list[dict], query: str, limit: int = 8) -> list[str]:
-    """Rank similar directory surnames as suggestions; never auto-select them."""
+    """Похожие фамилии из справочника — только как подсказки, сами не выбираем."""
     target = _norm_surname(query)
     ranked: list[tuple[float, str]] = []
     for row in staff:

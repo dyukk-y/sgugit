@@ -1,4 +1,4 @@
-"""Regression tests for the Telegram Mini App entry button and URL setting."""
+"""Кнопка Mini App и адрес из настроек."""
 import os
 import unittest
 from unittest.mock import patch

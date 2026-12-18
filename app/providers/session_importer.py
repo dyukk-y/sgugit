@@ -40,7 +40,7 @@ def _rows_from_text(text: str) -> list[list[str]]:
     lines = [x for x in lines if x]
     if not lines:
         return []
-    # OCR can preserve table separators, tabs, or repeated spaces.
+    # После OCR остаются разделители таблицы, табы и двойные пробелы.
     out = []
     for line in lines:
         if "|" in line:

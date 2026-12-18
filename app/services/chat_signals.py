@@ -62,6 +62,8 @@ def is_hedged(text: str) -> bool:
     return any(t in _HEDGES for t in toks) or bool(_HEDGE_PHRASES.search(" ".join(toks)))
 
 
+# TODO: сарказм («ага, конечно перенесли») не отличаем — считается утверждением.
+# Спасает то, что изменение всё равно подтверждает админ чата.
 def is_statement(text: str) -> bool:
     """Твёрдое утверждение: не вопрос и не догадка."""
     return bool((text or "").strip()) and not is_question(text) and not is_hedged(text)

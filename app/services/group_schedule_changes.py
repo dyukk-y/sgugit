@@ -1,4 +1,4 @@
-"""Safe parsing of student-reported group schedule changes."""
+"""Изменения расписания, о которых пишут в чате группы. Лучше промолчать, чем угадать."""
 from __future__ import annotations
 
 import re
@@ -33,7 +33,7 @@ _SHORT_FORMS = {
 
 
 def update_pinned_room_text(text: str, day: str, num: int, subject: str, room: str) -> tuple[str | None, str]:
-    """Update only one exact lesson room in a pinned day schedule."""
+    """Меняет аудиторию одной конкретной пары в закреплённом расписании дня."""
     import html
 
     try:
@@ -175,6 +175,8 @@ def _strict_gate(text: str, today: date, catalog: list[tuple[str, str]], lessons
         None)
     if room and (strong or weak):
         return _Gate(cleaned, nearest, False) if (explicit_day or strong) else None
+    # TODO: «Маркшейдерию перенесли» без дня и пары сейчас молча пропускаем.
+    # Если в чатах будут жаловаться — переспрашивать «на какой день?».
     if strong:
         return _Gate(cleaned, nearest, bool(_STRONG_ADD.search(cleaned))) if (explicit_day or num or has_time) else None
     if weak:
@@ -286,7 +288,7 @@ def _parse_group_change(text: str, today: date, catalog: list[tuple[str, str]],
     if move_verb and num is None and not start:
         return None, f"На какую пару перенесли «{subject}» {tu.fmt_date(day)}? Напишите номер пары или время начала."
 
-    # A stated start time must match a known group timetable slot. End time is taken from the timetable.
+    # Время начала должно совпасть с парой из сетки группы, конец берём оттуда же.
     if start:
         slots = [lesson for lesson in lessons if lesson.get("start_t") == start]
         if not slots:

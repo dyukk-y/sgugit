@@ -26,8 +26,8 @@ def _lesson_card(lines: list[str]) -> str:
 
 def schedule_rich_html(text: str) -> str:
     """Преобразует экраны расписания в rich-блоки с днями и карточками занятий."""
-    # Keep empty lines: in Rich Messages consecutive paragraphs otherwise visually
-    # collapse together on profile, help, session and other non-schedule screens.
+    # Пустые строки оставляем: в Rich Messages абзацы иначе слипаются
+    # (профиль, справка, сессия и прочие экраны не про расписание).
     lines = [line.strip() for line in text.splitlines()]
     if not any(lines):
         return ""

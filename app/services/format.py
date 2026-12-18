@@ -48,7 +48,7 @@ def lesson_head(l: dict) -> str:
 
 
 def _lesson_compact_lines(l: dict) -> list[str]:
-    """Consistent compact lesson card used in day, week and next-lesson views."""
+    """Карточка пары — одна и та же для дня, недели и «следующей пары»."""
     head = lesson_head(l)
     subject = f"📘 {esc(l.get('subject') or 'Название предмета не указано')}"
     kind = (l.get("kind") or "").strip()
@@ -70,7 +70,7 @@ def _lesson_compact_lines(l: dict) -> list[str]:
 
 
 def lesson_block(l: dict, hw_count: int = 0, show_date: bool = False) -> str:
-    """Compact, emoji-led lesson card with a consistent three-line layout."""
+    """Пара в три строки с эмодзи."""
     lines = _lesson_compact_lines(l)
     if show_date:
         lines.insert(0, f"📅 <b>{tu.fmt_dm(tu.parse_iso(l['day']))}</b>")
@@ -146,7 +146,7 @@ def week_text(monday: date, lessons: list[dict], parity: str | None = None, grou
             parts.append(f"📅 <b>{tu.DAYS_FULL[i]}, {tu.fmt_dm(d)}</b>" + ("" if ls else " — занятий нет 🎉"))
         for l in ls:
             any_lessons = True
-            # Same compact layout as the daily schedule: number/time, subject, type/teacher/room.
+            # Как в расписании на день: номер/время, предмет, тип/преподаватель/аудитория.
             parts.append("\n".join(_lesson_compact_lines(l)))
     if not any_lessons:
         parts.append("\nНа этой неделе занятий не найдено.")
@@ -155,7 +155,7 @@ def week_text(monday: date, lessons: list[dict], parity: str | None = None, grou
 
 
 def short_lesson(l: dict) -> str:
-    """The same three-line visual style for next-lesson and compact views."""
+    """Тот же вид в три строки — для «следующей пары» и кратких экранов."""
     return "\n".join(_lesson_compact_lines(l))
 
 

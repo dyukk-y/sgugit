@@ -1,4 +1,4 @@
-"""Regression tests for Telegram ChatPhoto handling and admin group avatars."""
+"""Аватарки групп (ChatPhoto) — чтобы старая ошибка не вернулась."""
 import os
 import tempfile
 from pathlib import Path

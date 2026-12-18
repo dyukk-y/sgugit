@@ -38,8 +38,7 @@ class Notifier:
         self._changes_lock = asyncio.Lock()
 
     async def _deliver(self, chat_id: int, screen: Screen) -> bool:
-        # None keeps compatibility with simple test senders; False means Telegram
-        # explicitly reported that the message was not delivered.
+        # None — простой отправитель (в тестах), False — Telegram сказал, что не доставлено.
         return (await self.send(chat_id, screen)) is not False
 
     async def tick(self, now: datetime | None = None) -> None:

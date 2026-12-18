@@ -31,7 +31,7 @@ DEFAULT_SETTINGS = {
     "parity_anchor": "",         # любая дата нечётной недели, YYYY-MM-DD
     "hw_daily_limit": "10",      # лимит заданий в сутки от одного пользователя
     "sync_enabled": "1",
-    "group_require_start": "0",  # require every group-chat user to open the bot in private first
+    "group_require_start": "0",  # в группе отвечать только тем, кто открыл бота в личке
     "notify_changes": "1",       # глобальный выключатель рассылки «изменения в расписании» (личка и чаты)
     # Выключатели обновления: всё новое можно вернуть к прежнему виду кнопкой в админке, без деплоя.
     "ui_tg_features": "1",       # цветные/неактивные кнопки, «Скопировать», ответы только одному в группе
@@ -100,7 +100,7 @@ class ApplyResult:
     total: int = 0
     changes: dict[int, list[dict]] = field(default_factory=dict)
     skipped: list[str] = field(default_factory=list)
-    # Stable for retries of this result, unique for a newly applied schedule update.
+    # Один и тот же при повторах, новый — для каждого нового обновления расписания.
     event_id: str = field(default_factory=lambda: str(time.time_ns()))
 
 
@@ -590,7 +590,7 @@ class Repo:
         return await self.db.fetchone("SELECT * FROM group_schedule_changes WHERE id = ?", change_id)
 
     async def decide_group_schedule_change(self, change_id: int, decided_by: int, approve: bool) -> bool:
-        """Atomically records an administrator's decision; proposer and reviewer are different users."""
+        """Решение админа по предложению — одной транзакцией, повторно не применится."""
         status = "applied" if approve else "rejected"
         n = await self.db.execute(
             "UPDATE group_schedule_changes SET status = ?, decided_at = ? "
@@ -818,7 +818,7 @@ class Repo:
         await self.db.execute("UPDATE users SET role = 'student' WHERE id = ? AND role = 'teacher'", uid)
 
     async def teacher_free_room_data(self, day: str, minute: int) -> tuple[list[str], set[str]]:
-        """Return known rooms and rooms occupied at the requested minute, honoring group cancellations."""
+        """Все известные аудитории и занятые в эту минуту (отменённые пары не считаются)."""
         rows = await self.db.fetchall("SELECT DISTINCT room FROM lessons WHERE room <> '' AND day >= ? ORDER BY room", day)
         rooms = [str(r["room"]).strip() for r in rows if str(r["room"] or "").strip()]
         groups = await self.db.fetchall("SELECT DISTINCT group_id FROM lessons WHERE day = ?", day)

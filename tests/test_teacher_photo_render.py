@@ -1,4 +1,4 @@
-"""Teacher portrait, complete card and keyboard are delivered as one message."""
+"""Фото, карточка и кнопки преподавателя — одним сообщением."""
 import asyncio
 import tempfile
 import unittest

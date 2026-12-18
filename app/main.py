@@ -35,7 +35,7 @@ from app.services.sync import SyncService
 
 log = logging.getLogger("app")
 
-# Keep every update type handled by build_router enabled in both polling and webhook modes.
+# Все типы апдейтов, которые ловит build_router, — и для polling, и для webhook.
 ALLOWED_UPDATES = ["message", "callback_query", "my_chat_member", "inline_query"]
 MINIAPP_ENTRY = Path(__file__).resolve().parent.parent / "miniapp" / "app.js"
 
@@ -140,10 +140,12 @@ async def main() -> None:
     await repo.load_settings()
     ui_flags.apply(repo)
     bot = Bot(token=cfg.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    # NB: на Bothost при старте бывает «Connection reset by peer» от api.telegram.org —
+    # это сеть, не код: контейнер перезапускается и через пару секунд бот поднимается.
     me = await bot.get_me()
     try:
-        # Telegram preselects these minimum rights when a user adds the bot as admin.
-        # The group owner can still review/change the permissions before confirming.
+        # Права, которые Telegram предложит при добавлении бота админом.
+        # Владелец группы всё равно может их поменять.
         await bot.set_my_default_administrator_rights(
             rights=ChatAdministratorRights(
                 is_anonymous=False,

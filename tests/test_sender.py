@@ -1,4 +1,4 @@
-"""Tests for confirmed delivery through the Telegram sender queue."""
+"""Очередь отправки: сообщение считается доставленным только после ответа Telegram."""
 import asyncio
 import unittest
 from types import SimpleNamespace
@@ -56,7 +56,7 @@ class SenderDeliveryTests(unittest.TestCase):
             self.assertTrue(await sender.send_confirmed(100, Screen("delivered")))
             bot.fail = True
             self.assertFalse(await sender.send_confirmed(100, Screen("not delivered")))
-            self.assertEqual(len(bot.calls), 3)  # rich attempt + rich and HTML fallback attempts
+            self.assertEqual(len(bot.calls), 3)  # rich, потом ещё rich и запасной HTML
             await sender.stop()
         asyncio.run(go())
 
