@@ -256,8 +256,99 @@ _OBSERVED_HW_MARKER = re.compile(
 )
 
 
-def parse_observed_hw(text: str, catalog: list[tuple[str, str]], today: date) -> HwPhrase | None:
-    """Распознаёт задание из сообщения группы только при явном маркере домашней работы."""
+def parse_observed_hw(text: str, catalog: list[tuple[str, str]], today: date,
+                      strict: bool = False) -> HwPhrase | None:
+    """Распознаёт задание из сообщения группы только при явном маркере домашней работы.
+
+    strict — режим для живого чата: задание записываем, только если сообщение
+    им и начинается («Дз по экологии: …», «По физике задали …»). Пересказы,
+    вопросы, догадки и «ничего не задали» пропускаем."""
+    if strict and not _strict_hw_message(text, catalog):
+        return None
+    phrase = _parse_observed_hw(text, catalog, today)
+    if phrase and strict and not _strict_hw_body(phrase.text):
+        return None
+    return phrase
+
+
+# Что может стоять перед «задали/дз» в сообщении-задании: обращение к группе,
+# «на завтра», «по физике», «препод». Всё остальное — уже рассказ или болтовня.
+_HW_LEAD_WORDS = {
+    "ребят", "ребята", "ребятки", "ребзя", "народ", "всем", "все", "внимание", "кстати", "итак",
+    "так", "короче", "напоминаю", "напоминание", "ну", "и", "а", "еще", "вот", "срочно", "важно",
+    "пацаны", "девочки", "девчонки", "друзья", "коллеги", "группа", "люди", "upd", "апд", "привет",
+    "сегодня", "завтра", "послезавтра", "на", "к", "до", "по", "нам", "нас", "у", "в", "из",
+    "следующую", "следующей", "следующий", "следующему", "пару", "паре", "занятие", "занятию",
+    "неделю", "семинар", "семинару", "практику", "практике", "лекцию", "лекции", "лабу", "лабе",
+    "препод", "преподаватель", "преподша", "лектор", "практик", "тоже", "также", "опять", "снова",
+    "понедельник", "вторник", "среду", "четверг", "пятницу", "субботу", "пн", "вт", "ср", "чт", "пт", "сб",
+}
+# Имя преподавателя перед «задал(а)» пропускаем, но не обычные слова с большой буквы
+_HW_NOT_NAMES = {
+    "это", "он", "она", "оно", "они", "мы", "я", "вы", "ты", "тут", "там", "его", "ее", "их",
+    "который", "которая", "которые", "когда", "если", "потом", "сейчас", "уже", "все", "мне",
+    "нам", "вам", "тебе", "сам", "сама", "типа", "блин", "кароче", "короче", "сегодня", "завтра",
+}
+_HW_VERB_MARKER = re.compile(r"\b(?:задал|задала|задали)\b", re.I)
+_HW_NEGATION = re.compile(
+    r"\b(?:ничего|нечего)\b|\bне\s+(?:задал\w*|задавал\w*|будет|было|дали)\b"
+    r"|\b(?:дз|домашки|домашнего задания|задания)\s+(?:нет|не будет|не задали|не дали)\b"
+    r"|\bбез\s+(?:дз|домашки|домашнего)\b", re.I)
+_HW_REQUEST = {"скиньте", "скинь", "киньте", "кинь", "пришлите", "пришли", "перешлите", "перешли",
+               "дайте", "дай", "покажите", "покажи", "сфоткайте", "сфоткай", "сфотайте", "напишите"}
+_HW_DONE_VERBS = {"сдал", "сдала", "сдали", "сделал", "сделала", "сделали", "решил", "решила", "решили",
+                  "написал", "написала", "отправил", "отправила", "скинул", "скинула", "скинули",
+                  "загрузил", "загрузила", "проверил", "проверила", "проверили", "забыл", "забыла",
+                  "забыли", "не", "уже", "списал", "списала"}
+_HW_VAGUE = {"столько", "много", "кучу", "куча", "дофига", "дохрена", "тонну", "ерунду", "фигню",
+             "что", "то", "чего", "какую", "какое", "всякое", "мало", "немного", "норм", "нормально",
+             "жесть", "капец", "овер", "опять", "снова", "тоже", "также", "всего", "всякого",
+             "разного", "кое", "чтото", "нечто", "есть", "нет", "было", "будет", "будут", "полно", "уйму", "тьму", "вагон", "гору"}
+
+
+def _strict_hw_message(text: str, catalog: list[tuple[str, str]]) -> bool:
+    from app.services import chat_signals
+
+    raw = " ".join((text or "").split())
+    if not raw or not chat_signals.is_statement(raw) or _HW_NEGATION.search(raw.lower().replace("ё", "е")):
+        return False
+    marker = _OBSERVED_HW_MARKER.search(raw) or _HW_VERB_MARKER.search(raw)
+    if not marker:
+        return False
+    lower = raw.lower().replace("ё", "е")
+    if any(w in _HW_REQUEST for w in chat_signals.words(lower)):
+        return False
+    alias_tokens = {t for alias, _ in catalog for t in _tokens(norm(alias)) if t not in STOP and len(t) >= 3}
+    names = 0
+    for word in re.findall(r"[A-Za-zА-Яа-яЁё0-9./-]+", raw[:marker.start()]):
+        w = word.lower().replace("ё", "е").strip("./-")
+        if not w or w in _HW_LEAD_WORDS or re.fullmatch(r"\d{1,2}([./]\d{1,2}([./]\d{2,4})?)?", w):
+            continue
+        if any(_same_stem(a, w) for a in alias_tokens):
+            continue  # «по физике», «по матану»
+        # «Иванова задала…», «Пётр Сергеевич задал…» — до двух слов имени
+        if (_HW_VERB_MARKER.match(raw, marker.start()) and word[:1].isupper()
+                and w not in _HW_NOT_NAMES and len(w) >= 3 and names < 2):
+            names += 1
+            continue
+        return False
+    return True
+
+
+def _strict_hw_body(body: str) -> bool:
+    from app.services import chat_signals
+
+    toks = [t for t in chat_signals.words(body) if t not in STOP]
+    if not toks:
+        return False
+    if toks[0] in _HW_DONE_VERBS or toks[0] in {"кто", "когда", "где", "сколько", "ли"}:
+        return False  # «задание сдал», «задали кто-нибудь…»
+    if all(t in _HW_VAGUE for t in toks):
+        return False  # «задали столько…», «дз жесть»
+    return True
+
+
+def _parse_observed_hw(text: str, catalog: list[tuple[str, str]], today: date) -> HwPhrase | None:
     raw = " ".join((text or "").split())
     if len(raw) < 8 or len(raw) > 1000 or "?" in raw or not _OBSERVED_HW_MARKER.search(raw):
         return None

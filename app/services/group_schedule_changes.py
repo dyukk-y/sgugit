@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 from app import timeutil as tu
 from app.services.nlu import _lesson_number, find_subject, parse_when
@@ -100,8 +100,102 @@ def _resolve_subject(text: str, catalog: list[tuple[str, str]]) -> str | None:
 
 
 def parse_group_change(text: str, today: date, catalog: list[tuple[str, str]],
-                       lessons: list[dict]) -> tuple[ChangeDraft | None, str | None]:
-    """Return a safe draft or clarification; never guesses between multiple lessons."""
+                       lessons: list[dict], strict: bool = False) -> tuple[ChangeDraft | None, str | None]:
+    """Return a safe draft or clarification; never guesses between multiple lessons.
+
+    strict — режим живого чата: реагируем только на утверждения с явным
+    действием и явным «когда». Вопросы, догадки, разговоры о преподавателях
+    («будет вести маркшейдерию») и уточнения без нужды — молча пропускаем."""
+    if not strict:
+        return _parse_group_change(text, today, catalog, lessons)
+    gate = _strict_gate(text, today, catalog, lessons)
+    if gate is None:
+        return None, None
+    draft, clarification = _parse_group_change(gate.text, today, catalog, lessons, gate.day)
+    if clarification and not _clarification_ok(clarification, gate):
+        return None, None
+    return draft, clarification
+
+
+@dataclass
+class _Gate:
+    text: str            # текст без «будет вести» и подобного — это не про расписание
+    day: date | None     # день для «физики не будет» без даты: сегодня или завтра
+    strong_add: bool     # «поставили/добавили/назначили», а не просто «будет»
+
+
+_TEACHER_TALK = re.compile(
+    r"\b(?:будет|будут|будет\s+у\s+нас|будут\s+у\s+нас)\s+(?:вести|вест\w*|читать|преподавать|принимать|вела|вел)\b"
+    r"|\b(?:ведет|вел|вела|вели|ведут|читает|преподает|принимает)\b")
+_NEGATED_CHANGE = re.compile(
+    r"\bне\s+(?:перенес\w*|отмен\w*|сняли|убрали|поменял\w*|переставил\w*|перевел\w*|изменил\w*|поставил\w*|добавил\w*)")
+_CANCEL = re.compile(r"\b(?:не будет|не состоится|отмен\w*|не провод\w*|снял\w*|убрал\w*)\b")
+_STRONG = re.compile(
+    r"\b(?:перенес\w*|перенос|перевел\w*|переместил\w*|переставил\w*|поменял\w*|сменил\w*|"
+    r"замен\w*|вместо|добав\w*|постав\w*|назнач\w*|появ\w*|теперь|начнется|начинается)\b")
+_STRONG_ADD = re.compile(r"\b(?:добав\w*|постав\w*|назнач\w*|появ\w*)\b")
+_WEAK = re.compile(r"\b(?:будет|будут|проходит|проходить|проводится)\b")
+_ROOM = re.compile(r"\b(?:аудитор\w*|ауд\.|кабинет\w*|каб\.|помещен\w*)|\bв\s+\d{2,4}(?![:.]\d)[а-яa-z]?\b")
+
+
+def _strict_gate(text: str, today: date, catalog: list[tuple[str, str]], lessons: list[dict]) -> _Gate | None:
+    from app.services import chat_signals
+
+    raw = " ".join((text or "").split())
+    if not chat_signals.is_statement(raw):
+        return None
+    low = raw.lower().replace("ё", "е")
+    if _NEGATED_CHANGE.search(low):
+        return None  # «физику не перенесли» — ничего не меняется
+    cleaned = _TEACHER_TALK.sub(" ", raw.lower().replace("ё", "е"))
+    cleaned = " ".join(cleaned.split())
+    subject = _resolve_subject(cleaned, catalog)
+    if not subject:
+        return None
+    explicit_day, _ = parse_when(cleaned, today)
+    num = _lesson_number(re.findall(r"[а-яa-z0-9]+", cleaned))
+    has_time = bool(_TIME_RE.search(cleaned))
+    cancel, strong, weak = bool(_CANCEL.search(cleaned)), bool(_STRONG.search(cleaned)), bool(_WEAK.search(cleaned))
+    room = bool(_ROOM.search(cleaned))
+
+    if cancel:
+        if explicit_day:
+            return _Gate(cleaned, explicit_day, False)
+        # «Физики не будет» без даты — про ближайший день, когда она стоит: сегодня или завтра
+        for d in (today, today + timedelta(days=1)):
+            if any(l.get("day") == tu.iso(d) and l.get("subject", "").casefold() == subject.casefold()
+                   for l in lessons):
+                return _Gate(cleaned, d, False)
+        return None
+    # Без даты «перенесли на 3 пару» — про ближайшее занятие по предмету на неделе.
+    nearest = explicit_day or next(
+        (d for d in (today + timedelta(days=i) for i in range(7))
+         if any(l.get("day") == tu.iso(d) and l.get("subject", "").casefold() == subject.casefold()
+                for l in lessons)),
+        None)
+    if room and (strong or weak):
+        return _Gate(cleaned, nearest, False) if (explicit_day or strong) else None
+    if strong:
+        return _Gate(cleaned, nearest, bool(_STRONG_ADD.search(cleaned))) if (explicit_day or num or has_time) else None
+    if weak:
+        # «Завтра будет математика четвёртой парой» — да; «завтра будет физика» — это напоминание, не изменение
+        return _Gate(cleaned, nearest, False) if (num or has_time) else None
+    return None
+
+
+def _clarification_ok(text: str, gate: _Gate) -> bool:
+    """Переспрашиваем, только когда изменение очевидно, а неясна одна деталь."""
+    noise = ("Уточните дату", "занятий нет", "уже указана", "уже стоит", "Не нашёл в расписании начало",
+             "Не понял, какой предмет", "Не нашёл подходящую пару", "Не нашёл пару")
+    if any(x in text for x in noise):
+        return False
+    if text.startswith("На какую пару поставить") and not gate.strong_add:
+        return False
+    return True
+
+
+def _parse_group_change(text: str, today: date, catalog: list[tuple[str, str]],
+                        lessons: list[dict], day_override: date | None = None) -> tuple[ChangeDraft | None, str | None]:
     raw = (text or "").strip()
     low = raw.lower().replace("ё", "е")
     if not raw or "?" in raw or re.search(
@@ -126,8 +220,7 @@ def parse_group_change(text: str, today: date, catalog: list[tuple[str, str]],
     if not subject:
         return None, None
 
-    day, _ = parse_when(raw, today)
-    day = day or today
+    day = day_override or parse_when(raw, today)[0] or today
     day_iso = tu.iso(day)
     day_lessons = [lesson for lesson in lessons if lesson.get("day") == day_iso]
     num = _lesson_number(re.findall(r"[а-яa-z0-9]+", low))
