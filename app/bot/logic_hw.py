@@ -239,7 +239,7 @@ async def capture_group_assignment(ctx: Ctx, gid: int, text: str, author_id: int
     from app.services.nlu import parse_observed_hw
 
     catalog = await ctx.repo.subject_catalog()
-    phrase = parse_observed_hw(text, catalog, ctx.today)
+    phrase = parse_observed_hw(text, catalog, ctx.today, strict=ctx.repo.flag("group_strict_nlu"))
     if not phrase or not _looks_like_assignment(phrase.text):
         return None
     if await ctx.repo.hw_creation_blocked(author_id):
