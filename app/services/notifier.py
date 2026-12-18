@@ -20,6 +20,8 @@ SendFn = Callable[[int, Screen], Awaitable[bool | None]]
 PinFn = Callable[[int, Screen, int], Awaitable[bool]]  # chat_id, экран, когда открепить (unix-время)
 CATCHUP_MIN = 180        # не отправлять вечернюю сводку, если с запланированного времени прошло больше 3 часов
 BREAK_FOR_REMINDER = 40  # напоминать перед парой, если до неё не было занятий минимум 40 минут
+WEEK_DIGEST_AT = 7 * 60 + 30  # сводка преподавателю на неделю — по понедельникам в 7:30
+WINDOW_MIN = 40               # перерыв дольше этого — уже «окно», а не перемена
 
 
 def _parity(repo: Repo, d) -> str | None:
@@ -47,6 +49,7 @@ class Notifier:
         await self._session_reminders(now)
         await self._teacher_evening(now)
         await self._teacher_before_lesson(now)
+        await self._teacher_week(now)
         await self._chat_evening(now)
 
     async def _session_reminders(self, now: datetime) -> None:
@@ -140,6 +143,79 @@ class Notifier:
                 continue
             text = self._teacher_schedule_text("🌙 <b>Ваше расписание на завтра</b>", lessons)
             if not await self._deliver(teacher["id"], Screen(text, [[Btn("📅 Открыть расписание", "p:day:tom")]], rich=True)):
+                continue
+            await self.repo.db.execute(
+                "INSERT INTO notif_log (k, ts) VALUES (?, ?) ON CONFLICT (k) DO NOTHING",
+                key, tu.now_ts(), volatile=True)
+
+    @staticmethod
+    def teacher_week_text(monday, lessons: list[dict]) -> str | None:
+        """Сводка на неделю: по дням — сколько пар, с какого по какое время, окна и аудитории.
+        Поток из нескольких групп в одно время — это одна пара, а не две."""
+        by_day: dict[str, dict[str, dict]] = {}
+        for lesson in lessons:
+            if lesson.get("cancelled"):
+                continue
+            slot = by_day.setdefault(lesson["day"], {}).setdefault(lesson["start_t"], dict(lesson, rooms=set()))
+            if lesson.get("room"):
+                slot["rooms"].add(lesson["room"])
+        if not by_day:
+            return None
+        total = sum(len(v) for v in by_day.values())
+        sunday = monday + timedelta(days=6)
+        span = (f"{monday.day}–{sunday.day} {tu.MONTHS_GEN[sunday.month - 1]}" if monday.month == sunday.month
+                else f"{monday.day} {tu.MONTHS_GEN[monday.month - 1]} – {sunday.day} {tu.MONTHS_GEN[sunday.month - 1]}")
+        work_days = len(by_day)
+        lines = [f"🗓 <b>Ваша неделя · {span}</b>",
+                 f"{fm.plural(total, 'пара', 'пары', 'пар')} за {fm.plural(work_days, 'день', 'дня', 'дней')}", ""]
+        free = []
+        for i in range(6):
+            d = monday + timedelta(days=i)
+            slots = sorted(by_day.get(tu.iso(d), {}).values(), key=lambda s: s["start_t"])
+            if not slots:
+                free.append(tu.DAYS_SHORT[i])
+                continue
+            n = len(slots)
+            lines.append(f"<b>{tu.DAYS_SHORT[i]}, {d:%d.%m}</b> — {fm.plural(n, 'пара', 'пары', 'пар')}, "
+                         f"{slots[0]['start_t']}–{slots[-1]['end_t']}")
+            extra = []
+            for a, b in zip(slots, slots[1:]):
+                gap = (tu.hhmm_to_min(b["start_t"]) or 0) - (tu.hhmm_to_min(a["end_t"]) or 0)
+                if gap > WINDOW_MIN:
+                    extra.append(f"☕ окно {a['end_t']}–{b['start_t']}")
+            rooms: list[str] = []
+            for s in slots:
+                for room in sorted(s["rooms"]):
+                    if room not in rooms:
+                        rooms.append(room)
+            if rooms:
+                extra.append("📍 " + ", ".join(fm.esc(r) for r in rooms))
+            if extra:
+                lines.append("   " + " · ".join(extra))
+        if free:
+            lines += ["", "Без пар: " + ", ".join(free)]
+        lines += ["", "<i>Приходит по понедельникам утром. Отключается вместе со «Сводкой на завтра» в уведомлениях.</i>"]
+        return "\n".join(lines)
+
+    async def _teacher_week(self, now: datetime) -> None:
+        if not self.repo.flag("teacher_week_digest") or now.weekday() != 0:
+            return
+        minutes = now.hour * 60 + now.minute
+        if not (WEEK_DIGEST_AT <= minutes < WEEK_DIGEST_AT + CATCHUP_MIN):
+            return
+        monday = now.date()
+        for teacher in await self._teacher_accounts():
+            if not teacher["n_enabled"] or not teacher["n_evening"]:
+                continue
+            key = f"twk:{teacher['id']}:{tu.iso(monday)}"
+            if await self.repo.db.fetchone("SELECT 1 FROM notif_log WHERE k = ?", key):
+                continue
+            surname, initials = name_parts(teacher["name"])
+            lessons = await self.repo.teacher_lessons(surname, initials, tu.iso(monday), tu.iso(monday + timedelta(days=6)))
+            text = self.teacher_week_text(monday, lessons)
+            if text is None:
+                continue  # пустую неделю не присылаем
+            if not await self._deliver(teacher["id"], Screen(text, [[Btn("📅 Открыть неделю", "p:week:cur")]])):
                 continue
             await self.repo.db.execute(
                 "INSERT INTO notif_log (k, ts) VALUES (?, ?) ON CONFLICT (k) DO NOTHING",
