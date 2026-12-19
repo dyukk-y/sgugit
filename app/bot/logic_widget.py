@@ -129,7 +129,7 @@ def _apk_label() -> str:
 async def android_screen(ctx: Ctx) -> Screen:
     code = widget.android_code(await ctx.repo.widget_token(ctx.uid), ctx.cfg.widget_url)
     page = _page("🤖 Виджет для Android", [
-        "Займёт пару минут. Виджет ставится вместе с небольшим приложением «СГУГиТ»: без рекламы, "
+        "Займёт пару минут. Виджет ставится вместе с небольшим приложением «Расписание»: без рекламы, "
         "из разрешений — только интернет и «Будильники», чтобы виджет менялся ровно к началу пары.",
     ], [
         ("Скачайте приложение", "Кнопка «⬇️ Скачать приложение» ниже — бот пришлёт файл."),
@@ -138,10 +138,10 @@ async def android_screen(ctx: Ctx) -> Screen:
          "и вернитесь назад. Google Play Защита может предупредить о неизвестном приложении — "
          "нажмите «Всё равно установить»."),
         ("Подключите расписание",
-         "Нажмите «📋 Скопировать код», откройте приложение «СГУГиТ» → «Вставить код» → «Подключить»."),
+         "Нажмите «📋 Скопировать код», откройте приложение «Расписание» → «Вставить код» → «Подключить»."),
         ("Добавьте виджет",
          "В приложении нажмите «Добавить виджет на экран» — или удерживайте палец на свободном месте "
-         "рабочего стола → «Виджеты» → «СГУГиТ». Размер — от 2×2 до 4×4."),
+         "рабочего стола → «Виджеты» → «Расписание». Размер — от 2×2 до 4×4."),
     ], done="Готово ✨ Тёмная тема включается вместе с темой телефона.", note=await _note(ctx), footer=PRIVACY)
     kb: Kb = [await _look_row(ctx, True),
               [Btn(_apk_label(), "me:wg:apk")]]
@@ -176,7 +176,7 @@ async def _code_text(ctx: Ctx, android: bool) -> Screen:
     token = await ctx.repo.widget_token(ctx.uid)
     if android:
         code, where, back = (widget.android_code(token, ctx.cfg.widget_url),
-                             "откройте приложение «СГУГиТ» → «Вставить код» (шаг 3)", "me:wg:and")
+                             "откройте приложение «Расписание» → «Вставить код» (шаг 3)", "me:wg:and")
         block = f"<code>{fm.esc(code)}</code>"
     else:
         code, where, back = (widget.loader_code(token, ctx.cfg.widget_url),
@@ -213,7 +213,7 @@ async def _apk(ctx: Ctx) -> Out:
         return Out(toast="Файл приложения сейчас недоступен. Попробуйте позже.", alert=True)
     blob, sha = got
     await ctx.repo.audit(ctx.uid, "widget_apk", "")
-    caption = (f"Приложение «СГУГиТ» {widget.ANDROID_VERSION_NAME} — виджет расписания.\n"
+    caption = (f"Приложение «Расписание» {widget.ANDROID_VERSION_NAME} — виджет расписания.\n"
                "Нажмите на файл → «Установить», затем вернитесь к инструкции (шаг 3).\n\n"
                f"SHA-256: {sha}")
     return Out(file=(widget.APK_NAME, blob, caption), toast="Отправляю файл приложения…")
