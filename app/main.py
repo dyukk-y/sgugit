@@ -233,7 +233,8 @@ async def main() -> None:
             await logic_schedule._ensure_group_schedule(ctx, gid)
 
         widget_runner = await widget_server.start(repo, cfg.widget_url, cfg.widget_port,
-                                                  ensure_schedule=ensure_schedule)
+                                                  ensure_schedule=ensure_schedule,
+                                                  stats_key=widget_server.internal_key(cfg.bot_token))
     try:
         if cfg.webhook_url:
             await bot.set_webhook(cfg.webhook_url + cfg.webhook_path,

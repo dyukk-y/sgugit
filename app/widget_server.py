@@ -7,6 +7,9 @@ GET /w/w.js     — сам виджет iPhone (app/services/widget.app_script);
 GET /w/s        — расписание человека в JSON, ключ в заголовке X-Widget-Key;
 GET /w/<ключ>   — то же для виджетов, которые передают ключ в адресе (прежний способ);
 GET /w/bg       — своё фото человека на фоне виджета (JPEG), ключ в заголовке X-Widget-Key.
+POST /internal/cabinet — отметка для статистики от сервера Mini App: {"uid", "event": "open"|"login"},
+                  подпись в X-Internal-Key (из BOT_TOKEN). Снаружи недоступен: Mini App пересылает
+                  сюда только GET /w/….
 
 Защита: ключ — 96 случайных бит, подобрать его нельзя, а попытки ещё и ограничены:
 с одного адреса не больше MISS_PER_IP неверных ключей за 10 минут. Остальные лимиты
@@ -16,6 +19,8 @@ GET /w/bg       — своё фото человека на фоне видже�
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import json
 import logging
 import time
@@ -64,9 +69,18 @@ def _json(data: dict, status: int = 200) -> web.Response:
                         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
+CABINET_EVENTS = ("open", "login")
+
+
+def internal_key(bot_token: str) -> str:
+    """Подпись отметок от сервера Mini App — тот же расчёт, что в miniapp/server/stats.js."""
+    return hmac.new(bot_token.encode(), b"sgugit-cabinet-stats", hashlib.sha256).hexdigest() if bot_token else ""
+
+
 def build_app(repo: Repo, base_url: str, *, ensure_schedule: Callable[[int], Awaitable[None]] | None = None,
-              now: Callable[[], object] | None = None) -> web.Application:
-    """ensure_schedule(group_id) подтягивает расписание группы, если его ещё не скачивали."""
+              now: Callable[[], object] | None = None, stats_key: str = "") -> web.Application:
+    """ensure_schedule(group_id) подтягивает расписание группы, если его ещё не скачивали;
+    stats_key — подпись отметок «открыл кабинет» от сервера Mini App (пусто — не принимаем)."""
     by_ip, by_key, misses = RateLimit(), RateLimit(RATE_PER_KEY), RateLimit(MISS_PER_IP, MISS_WINDOW)
     clock = now or tu.now_local
     loading: set[asyncio.Task] = set()
@@ -145,6 +159,24 @@ def build_app(repo: Repo, base_url: str, *, ensure_schedule: Callable[[int], Awa
         return web.Response(body=image, content_type="image/jpeg",
                             headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
+    async def cabinet(request: web.Request) -> web.Response:
+        sent = request.headers.get("X-Internal-Key", "")
+        if not stats_key or not hmac.compare_digest(sent.encode(), stats_key.encode()):
+            return _json({"error": "forbidden"}, 403)
+        try:
+            data = json.loads(await request.content.read(512) or b"{}")
+            uid, event = data.get("uid"), data.get("event")
+        except (ValueError, AttributeError):
+            return _json({"error": "bad_request"}, 400)
+        if type(uid) is not int or not 0 < uid < 2 ** 53 or event not in CABINET_EVENTS:
+            return _json({"error": "bad_request"}, 400)
+        try:
+            await repo.cabinet_seen(uid, event)
+        except Exception:  # noqa: BLE001 - счёт не важнее работы кабинета
+            log.exception("Статистика кабинета: не удалось записать отметку")
+            return _json({"error": "internal"}, 503)
+        return web.Response(status=204)
+
     async def by_header(request: web.Request) -> web.Response:
         token = request.headers.get(widget.KEY_HEADER, "").strip()
         if not token:
@@ -161,12 +193,15 @@ def build_app(repo: Repo, base_url: str, *, ensure_schedule: Callable[[int], Awa
     app.router.add_get("/w/s", by_header)
     app.router.add_get(widget.BG_URL, background)  # раньше /w/{token}: иначе «bg» сочтут ключом
     app.router.add_get("/w/{token}", by_path)
+    app.router.add_post("/internal/cabinet", cabinet)
     return app
 
 
 async def start(repo: Repo, base_url: str, port: int, *,
-                ensure_schedule: Callable[[int], Awaitable[None]] | None = None) -> web.AppRunner | None:
-    runner = web.AppRunner(build_app(repo, base_url, ensure_schedule=ensure_schedule), access_log=None)
+                ensure_schedule: Callable[[int], Awaitable[None]] | None = None,
+                stats_key: str = "") -> web.AppRunner | None:
+    runner = web.AppRunner(build_app(repo, base_url, ensure_schedule=ensure_schedule, stats_key=stats_key),
+                           access_log=None)
     await runner.setup()
     try:
         await web.TCPSite(runner, "127.0.0.1", port).start()

@@ -183,7 +183,7 @@ class Repo:
             for table in ("fsm", "hw_done", "ratings", "teacher_rating_scores", "teacher_rating_comments",
                           "teacher_review_reactions", "teacher_review_replies", "teacher_accounts",
                           "pending_questions", "support_messages", "support_tickets", "analytics_events",
-                          "widget_tokens", "widget_backgrounds"):
+                          "widget_tokens", "widget_backgrounds", "cabinet_visits"):
                 await t.execute(f"DELETE FROM {table} WHERE user_id = ?", (uid,))
             await t.execute("DELETE FROM teacher_review_reactions WHERE review_id IN "
                             "(SELECT id FROM teacher_reviews WHERE user_id = ?)", (uid,))
@@ -263,6 +263,47 @@ class Repo:
 
     async def clear_widget_bg(self, uid: int) -> None:
         await self.db.execute("DELETE FROM widget_backgrounds WHERE user_id = ?", uid)
+
+    async def widget_stats(self) -> dict:
+        """Сколько человек пользуются виджетами: на экране, подключено, свой фон."""
+        week = now_ts() - self.WIDGET_PLACED_TTL
+        rows = await self.db.fetchall(
+            "SELECT placed_on, COUNT(*) AS n FROM widget_tokens WHERE placed_at >= ? GROUP BY placed_on", week)
+        android = sum(int(r["n"]) for r in rows if r["placed_on"] == "and")
+        placed = sum(int(r["n"]) for r in rows)
+        return {
+            "placed": placed, "placed_ios": placed - android, "placed_android": android,
+            "connected": await self.count("widget_tokens", "last_used_at >= ?", week),
+            "codes": await self.count("widget_tokens"),
+            "photos": await self.count("widget_backgrounds"),
+        }
+
+    # ================= личный кабинет (Mini App) =================
+    async def cabinet_seen(self, uid: int, event: str) -> None:
+        """Отметка от сервера Mini App: человек открыл кабинет («open») или вошёл в кабинет вуза («login»)."""
+        now = now_ts()
+        login = now if event == "login" else 0
+        await self.db.execute(
+            "INSERT INTO cabinet_visits (user_id, first_open, last_open, first_login, last_login) "
+            "VALUES (?, ?, ?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET "
+            "first_open = CASE WHEN cabinet_visits.first_open = 0 THEN excluded.first_open "
+            "ELSE cabinet_visits.first_open END, last_open = excluded.last_open, "
+            "first_login = CASE WHEN cabinet_visits.first_login = 0 THEN excluded.first_login "
+            "ELSE cabinet_visits.first_login END, "
+            "last_login = CASE WHEN excluded.last_login > 0 THEN excluded.last_login "
+            "ELSE cabinet_visits.last_login END",
+            uid, now, now, login, login)
+
+    async def cabinet_stats(self) -> dict:
+        now = now_ts()
+        return {
+            "opened": await self.count("cabinet_visits"),
+            "opened_day": await self.count("cabinet_visits", "last_open >= ?", now - 86400),
+            "opened_week": await self.count("cabinet_visits", "last_open >= ?", now - 7 * 86400),
+            "logged": await self.count("cabinet_visits", "first_login > 0"),
+            "logged_week": await self.count("cabinet_visits", "last_login >= ?", now - 7 * 86400),
+            "since": int(await self.db.scalar("SELECT MIN(first_open) FROM cabinet_visits") or 0),
+        }
 
     async def ensure_user(self, uid: int) -> dict:
         u = await self.get_user(uid)

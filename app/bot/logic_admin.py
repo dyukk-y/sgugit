@@ -751,10 +751,20 @@ async def on_cb(ctx: Ctx, parts: list[str]) -> Out:
         unanswered = int(await repo.db.scalar("SELECT COUNT(*) FROM analytics_events WHERE event = 'unanswered' AND created_at >= ?", tu.now_ts() - 7 * 86400) or 0)
         messages = int(await repo.db.scalar("SELECT COUNT(*) FROM analytics_events WHERE event = 'message' AND created_at >= ?", tu.now_ts() - 7 * 86400) or 0)
         ratio = (100 * unanswered / max(1, messages))
+        cab, wg = await repo.cabinet_stats(), await repo.widget_stats()
+        since = (f" · считаем с {datetime.fromtimestamp(cab['since'], tu.tz()).strftime('%d.%m.%Y')}"
+                 if cab["since"] else " · счёт начнётся с первого открытия")
+        people = (f"<b>👤 Личный кабинет</b>{since}\n"
+                  f"Открывали: {cab['opened']} · за неделю: {cab['opened_week']} · за сутки: {cab['opened_day']}\n"
+                  f"Входили в кабинет вуза: {cab['logged']} · за неделю: {cab['logged_week']}\n\n"
+                  f"<b>📱 Виджеты</b>\n"
+                  f"На экране телефона: {wg['placed']} (iPhone: {wg['placed_ios']} · Android: {wg['placed_android']})\n"
+                  f"Подключены (забирали расписание за неделю): {wg['connected']} · выдано кодов: {wg['codes']}\n"
+                  f"Со своим фото на фоне: {wg['photos']}\n\n")
         text = (f"<b>Статистика</b>\nПользователей: {s['users']} (подтверждено ФИО: {s['verified']}, на проверке: {s['pending']})\n"
                 f"Активных за сутки: {s['dau']} · за неделю: {s['wau']}\nАдмины: {s['admins']}\n"
                 f"Группы: {s['groups']} · занятий в базе: {s['lessons']}\nПреподавателей: {s['teachers']} · оценок: {s['ratings']}\n"
-                f"Опубликовано заданий: {s['hw']}\nЗаблокировано аккаунтов: {s['banned']}\n\n<b>Аналитика за 7 дней</b>\nПопулярные события: {fm.esc(popular)}\nВопросы без ответа: {unanswered} · ориентировочная доля: {ratio:.1f}%\n"
+                f"Опубликовано заданий: {s['hw']}\nЗаблокировано аккаунтов: {s['banned']}\n\n{people}<b>Аналитика за 7 дней</b>\nПопулярные события: {fm.esc(popular)}\nВопросы без ответа: {unanswered} · ориентировочная доля: {ratio:.1f}%\n"
                 f"Синхронизация расписания: {last_s}")
         return Out(screen=Screen(text, [[Btn(f"🤔 Что бот не понял · {unanswered}", "ad:unk:7")], nav("ad:menu")]))
     if act == "unk":

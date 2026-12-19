@@ -18,6 +18,7 @@ const portfolio = require('./portfolio');
 const office = require('./office');
 const { Watcher } = require('./watch');
 const { Notifier } = require('./notify');
+const { createCabinetStats } = require('./stats');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const MAX_JSON = 4 * 1024;
@@ -299,7 +300,7 @@ async function apiLogin(req, res, user) {
   // Конверт для автовхода: отдаём телефону и сразу забываем
   const sealed = remember ? vault.seal(user.id, login, password) : undefined;
   log.info(`Вход выполнен${remember ? ' (с автовходом)' : ''}, активных сессий: ${sessions.size}`);
-  if (!demo) loginNotice(user, remember, false);
+  if (!demo) { loginNotice(user, remember, false); countCabinet(user, 'login'); }
   return json(req, res, 200, { session: s.id, expiresAt: s.expiresAt, demo, vault: sealed, vaultDays: remember ? config.vaultMaxDays : undefined });
 }
 
@@ -321,6 +322,7 @@ async function apiLoginAuto(req, res, user) {
   try {
     const { s, demo } = await startSession(user, creds.login, creds.password, body.prefs);
     log.info(`Автовход выполнен, активных сессий: ${sessions.size}`);
+    if (!demo) countCabinet(user, 'login');
     return json(req, res, 200, { session: s.id, expiresAt: s.expiresAt, demo });
   } catch (e) {
     // Пароль сменили — конверт больше не нужен
@@ -659,6 +661,7 @@ async function handleApi(req, res, pathname) {
   const user = telegramUser(req);
   if (!user) return json(req, res, 401, { error: 'no_telegram', message: 'Откройте приложение через бота в Telegram.' });
   if (!apiByUser.take(String(user.id)).ok) return json(req, res, 429, { error: 'rate_limited', message: 'Слишком много запросов. Подождите минуту.' });
+  countCabinet(user, 'open'); // приложение при открытии сразу спрашивает /api/session
 
   if (pathname === '/api/login') return apiLogin(req, res, user);
   if (pathname === '/api/login/auto') return apiLoginAuto(req, res, user);
@@ -709,6 +712,12 @@ function serveStatic(req, res, pathname) {
 // Расписание для виджета хранит бот (Python), он слушает только 127.0.0.1:WIDGET_PORT.
 // Снаружи виден лишь этот сервер, поэтому /w/… пересылаем боту как есть.
 const WIDGET_PORT = Number(process.env.WIDGET_PORT) || 8091;
+
+// Статистика бота: «открыл кабинет» и «вошёл в кабинет вуза» — только Telegram ID и событие.
+const cabinetStats = createCabinetStats({ port: WIDGET_PORT, botToken: config.botToken, enabled: !config.demo });
+function countCabinet(user, event) {
+  if (user && user.id !== DEV_USER.id) cabinetStats.seen(user.id, event);
+}
 const WIDGET_MAX = 1024 * 1024; // фото на фоне виджета — до 450 КБ, расписание — десятки КБ
 
 // Виджеты присылают личный ключ в X-Widget-Key (не в адресе — адреса оседают в журналах).
