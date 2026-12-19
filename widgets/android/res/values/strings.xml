@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Расписание СГУГиТ</string>
-    <string name="widget_name">Расписание СГУГиТ</string>
+    <string name="app_name">СГУГиТ</string>
+    <string name="title">Расписание СГУГиТ</string>
+    <string name="widget_name">Расписание</string>
     <string name="widget_description">Пара сейчас и следующая, аудитория и что дальше. Обновляется само.</string>
     <string name="bot">\@SgugitScheduleBot</string>
     <string name="step1_title">Скопируйте код в боте</string>
@@ -12,7 +13,7 @@
     <string name="paste">Вставить код</string>
     <string name="clip_hint">В буфере обмена есть текст. Если это код из бота, нажмите «Вставить код».</string>
     <string name="step3_title">Добавьте виджет на рабочий стол</string>
-    <string name="step3_text">Удерживайте палец на свободном месте → Виджеты → Расписание СГУГиТ. Размер можно менять от 2×2 до 4×4.</string>
+    <string name="step3_text">Удерживайте палец на свободном месте → Виджеты → СГУГиТ. Размер можно менять от 2×2 до 4×4.</string>
     <string name="pin">Добавить виджет на экран</string>
     <string name="bg_later">Когда виджет будет на рабочем столе, в боте появится кнопка «🖼 Фон виджета»: вместо рельефа можно поставить своё фото.</string>
     <string name="bg_ready">Своё фото вместо рельефа ставится в боте: «📱 Виджет на телефон» → «🖼 Фон виджета».</string>
