@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -113,15 +114,16 @@ public final class ScheduleWidget extends AppWidgetProvider {
         int[] ids = mgr.getAppWidgetIds(new ComponentName(context, ScheduleWidget.class));
         long next = Long.MAX_VALUE;
         Bitmap photo = ids.length > 0 && new Store(context).linked() ? Background.load(context) : null;
+        Bitmap avatar = ids.length > 0 ? avatar(context) : null;
         try {
             for (int id : ids) {
                 try {
-                    next = Math.min(next, draw(context, mgr, id, 1, photo));
+                    next = Math.min(next, draw(context, mgr, id, 1, photo, avatar));
                 } catch (RuntimeException e) {
                     // Чаще всего — лаунчер не принял картинки по размеру: рисуем вдвое меньше.
                     Log.w(TAG, "виджет " + id + ": пробую картинку поменьше", e);
                     try {
-                        next = Math.min(next, draw(context, mgr, id, 0.25, photo));
+                        next = Math.min(next, draw(context, mgr, id, 0.25, photo, avatar));
                     } catch (Throwable t) {
                         Log.w(TAG, "не удалось нарисовать виджет " + id, t);
                     }
@@ -129,6 +131,7 @@ public final class ScheduleWidget extends AppWidgetProvider {
             }
         } finally {
             if (photo != null) photo.recycle();
+            if (avatar != null) avatar.recycle();
         }
         if (ids.length > 0 && next != Long.MAX_VALUE) schedule(context, next);
     }
@@ -148,12 +151,23 @@ public final class ScheduleWidget extends AppWidgetProvider {
         return new Object[]{s, offline ? WidgetRenderer.Source.CACHE : WidgetRenderer.Source.LIVE};
     }
 
+    /** Аватарка бота для подписи на виджете (144×144); не вышло — подпись без картинки. */
+    static Bitmap avatar(Context context) {
+        try {
+            return BitmapFactory.decodeResource(context.getResources(), R.drawable.bot_avatar);
+        } catch (RuntimeException e) {
+            return null;
+        } catch (OutOfMemoryError e) {
+            return null;
+        }
+    }
+
     /** Палитра: на своём фото — белый текст под затемнением, иначе — цвета телефона и рельеф. */
     static Palette palette(Context context, boolean dark, Bitmap photo) {
         return photo != null ? Palette.PHOTO : Colors.palette(context, dark);
     }
 
-    private static long draw(Context context, AppWidgetManager mgr, int id, double share, Bitmap photo) {
+    private static long draw(Context context, AppWidgetManager mgr, int id, double share, Bitmap photo, Bitmap avatar) {
         Resources res = context.getResources();
         float density = res.getDisplayMetrics().density;
         Bundle o = mgr.getAppWidgetOptions(id);
@@ -176,6 +190,7 @@ public final class ScheduleWidget extends AppWidgetProvider {
         for (int t = 0; t < 2; t++) {
             boolean dark = t == 1;
             AndroidGfx g = new AndroidGfx(w, h);
+            g.avatar = avatar;
             Bitmap bg = src == WidgetRenderer.Source.DEMO ? null : photo;
             if (bg != null) g.drawCover(bg);
             WidgetRenderer.Result r = WidgetRenderer.render(g, scale, palette(context, dark, bg), s, src, now, false);

@@ -288,6 +288,11 @@ class BotTests(unittest.TestCase):
 
 
 class PreviewTests(unittest.TestCase):
+    def test_bot_avatar_is_bundled(self):
+        # Аватарка для подписи на превью лежит в app/ — она попадает в Docker-образ.
+        self.assertTrue(widget_preview.AVATAR.is_file())
+        self.assertEqual(widget_preview._avatar(28).size, (28, 28))
+
     def test_every_state_renders(self):
         async def go():
             s = await Sim().setup(); await s.register(100)

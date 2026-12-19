@@ -1,10 +1,7 @@
 package com.sgugitbot.widget.core;
 
-import java.text.SimpleDateFormat;
-import java.util.Date;
 import java.util.List;
 import java.util.Locale;
-import java.util.TimeZone;
 
 /**
  * Раскладка виджета: маленький (2×2), средний (4×2) и большой (4×4), как у iPhone.
@@ -147,19 +144,36 @@ public final class WidgetRenderer {
         return l.room.isEmpty() ? "—" : l.room;
     }
 
+    /** Предупреждение вместо подписи бота: сейчас одно — «нет сети» (показано сохранённое расписание). */
     private String status() {
-        if (src == Source.DEMO) return "пример";
-        if (src == Source.CACHE) return "нет сети";
-        if (data.updatedMs > 0) {
-            SimpleDateFormat f = new SimpleDateFormat("HH:mm", Locale.ROOT);
-            f.setTimeZone(TimeZone.getTimeZone(Schedule.ZONE));
-            return "обновлено " + f.format(new Date(data.updatedMs));
-        }
-        return "";
+        return src == Source.CACHE ? "нет сети" : "";
     }
 
     private int statusColor() {
-        return src == Source.CACHE ? p.red : p.ink3;
+        return p.red;
+    }
+
+    // ── Подпись бота: аватарка и @имя, серым и мелко — на месте строки состояния ──
+    static final String HANDLE = "@" + BOT;
+    private static final float BRAND_SIZE = 10.5f, AVATAR = 14, AVATAR_GAP = 4;
+
+    private float brandWidth() {
+        return AVATAR + AVATAR_GAP + tw(HANDLE, BRAND_SIZE, Gfx.MEDIUM);
+    }
+
+    /** Подпись с левым краем в x на базовой линии baseline; не шире maxW (иначе только аватарка). */
+    private void brand(float x, float baseline, float maxW) {
+        float ay = baseline - BRAND_SIZE * 0.36f - AVATAR / 2;
+        g.drawAvatar(x * s, ay * s, AVATAR * s);
+        float tx = x + AVATAR + AVATAR_GAP;
+        if (maxW - AVATAR - AVATAR_GAP >= tw(HANDLE, BRAND_SIZE, Gfx.MEDIUM) * 0.85f) {
+            fitText(HANDLE, tx, baseline, maxW - AVATAR - AVATAR_GAP, BRAND_SIZE, Gfx.MEDIUM, p.ink3, 0.85f);
+        }
+    }
+
+    /** Подпись, прижатая к правому краю right. */
+    private void brandRight(float right, float baseline) {
+        brand(right - brandWidth(), baseline, brandWidth());
     }
 
     /** Строка состояния: «Сейчас» слева, время справа. */
@@ -237,9 +251,12 @@ public final class WidgetRenderer {
     private void small(Model m) {
         float x = 14, right = W - 14, bottom = H - 14;
         if (m.hero == null) { empty(true); return; }
-        String st = src == Source.LIVE ? "" : status();
-        hero(m, x, right, right - (st.isEmpty() ? 0 : tw(st, 10.5f, Gfx.MEDIUM) + 8), 14, bottom, 12.5f, 36, 14.5f, 3, 11.5f, false);
-        if (!st.isEmpty()) textRight(st, right, bottom, 10.5f, Gfx.MEDIUM, statusColor());
+        // Маленький виджет тесный: вместо подписи — только аватарка бота в углу.
+        String st = status();
+        float corner = st.isEmpty() ? AVATAR : tw(st, BRAND_SIZE, Gfx.MEDIUM);
+        hero(m, x, right, right - corner - 8, 14, bottom, 12.5f, 36, 14.5f, 3, 11.5f, false);
+        if (!st.isEmpty()) textRight(st, right, bottom, BRAND_SIZE, Gfx.MEDIUM, statusColor());
+        else g.drawAvatar((right - AVATAR) * s, (bottom - BRAND_SIZE * 0.36f - AVATAR / 2) * s, AVATAR * s);
     }
 
     private void medium(Model m) {
@@ -252,7 +269,7 @@ public final class WidgetRenderer {
         g.fillRect(rx * s, (top + 1) * s, Math.max(1, s), (bottom - top - 1) * s, p.rule);
         float cx = rx + 15, cr = right;
         String st = status();
-        float listBottom = st.isEmpty() ? bottom : bottom - 18;
+        float listBottom = bottom - 18;   // внизу колонки — подпись бота или «нет сети»
         List<Schedule.Lesson> rest = m.after;
         String head = !rest.isEmpty()
                 ? (m.hero.date.equals(m.today) ? "Потом сегодня" : "Потом " + Words.dayName(m.hero.date, m.today))
@@ -283,7 +300,8 @@ public final class WidgetRenderer {
                 y += t.size * 1.25f;
             }
         }
-        if (!st.isEmpty()) fitText(st, cx, bottom, cr - cx, 10.5f, Gfx.MEDIUM, statusColor(), 0.85f);
+        if (!st.isEmpty()) fitText(st, cx, bottom, cr - cx, BRAND_SIZE, Gfx.MEDIUM, statusColor(), 0.85f);
+        else brand(cx, bottom, cr - cx);
     }
 
     private void large(Model m) {
@@ -295,10 +313,14 @@ public final class WidgetRenderer {
         float y = 16 + 21;
         String meta = data.group;
         if (!data.parity.isEmpty()) meta = (meta.isEmpty() ? "" : meta + ", ") + data.parity + " неделя";
-        if (!meta.isEmpty()) {
-            fitText(meta, x, base(y, 12), right - x, 12, Gfx.MEDIUM, p.ink2, 0.85f);
-            y += 16;
-        }
+        // Подпись бота — справа во второй строке: дата в первой строке остаётся во всю ширину.
+        float bw = brandWidth();
+        boolean full = right - x - bw - 10 >= Math.min(tw(meta, 12, Gfx.MEDIUM), (right - x) * 0.4f);
+        float metaW = right - x - (full ? bw : AVATAR) - 10;
+        if (!meta.isEmpty()) fitText(meta, x, base(y, 12), metaW, 12, Gfx.MEDIUM, p.ink2, 0.85f);
+        if (full) brandRight(right, base(y, 12));
+        else g.drawAvatar((right - AVATAR) * s, (base(y, 12) - BRAND_SIZE * 0.36f - AVATAR / 2) * s, AVATAR * s);
+        y += 16;
         if (m.hero == null) {
             float mid = (y + bottom) / 2 - 20;
             text("Пар нет", x, base(mid, 24), 24, Gfx.BOLD, p.ink);
@@ -394,7 +416,9 @@ public final class WidgetRenderer {
         text("Пар нет", x, base(mid, small ? 22 : 24), small ? 22 : 24, Gfx.BOLD, p.ink);
         text("в ближайшие две недели", x, base(mid + 30, 12.5f), 12.5f, Gfx.MEDIUM, p.ink2);
         String st = status();
-        if (!st.isEmpty() && !small) fitText(st, x, bottom, right - x, 10.5f, Gfx.MEDIUM, statusColor(), 0.85f);
+        if (!st.isEmpty()) fitText(st, x, bottom, right - x, BRAND_SIZE, Gfx.MEDIUM, statusColor(), 0.85f);
+        else if (small) g.drawAvatar((right - AVATAR) * s, (bottom - BRAND_SIZE * 0.36f - AVATAR / 2) * s, AVATAR * s);
+        else brand(x, bottom, right - x);
     }
 
     private void message(boolean small) {

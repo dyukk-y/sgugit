@@ -214,7 +214,10 @@ public final class MainActivity extends Activity {
             g.drawCover(photo);
             photo.recycle();
         }
+        Bitmap avatar = ScheduleWidget.avatar(this);
+        g.avatar = avatar;
         WidgetRenderer.Result r = WidgetRenderer.render(g, density, palette, s, src, now, false);
+        if (avatar != null) avatar.recycle();
         iv.setImageBitmap(g.bitmap);
         iv.setContentDescription(r.description);
     }

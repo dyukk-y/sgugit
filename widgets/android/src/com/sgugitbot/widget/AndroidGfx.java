@@ -1,12 +1,15 @@
 package com.sgugitbot.widget;
 
 import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
 import android.graphics.Canvas;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.os.Build;
 
@@ -16,6 +19,8 @@ import com.sgugitbot.widget.core.Gfx;
 final class AndroidGfx implements Gfx {
     final Bitmap bitmap;
     private final Canvas canvas;
+    /** Аватарка бота для подписи на виджете; null — подпись без картинки. */
+    Bitmap avatar;
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), stroke = new Paint(Paint.ANTI_ALIAS_FLAG),
             text = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
 
@@ -105,6 +110,19 @@ final class AndroidGfx implements Gfx {
         float w = photo.getWidth() * k, h = photo.getHeight() * k;
         float x = (bitmap.getWidth() - w) / 2, y = (bitmap.getHeight() - h) / 2;
         canvas.drawBitmap(photo, null, new RectF(x, y, x + w, y + h), new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG));
+    }
+
+    @Override
+    public void drawAvatar(float x, float y, float d) {
+        if (avatar == null || avatar.isRecycled()) return;
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        BitmapShader sh = new BitmapShader(avatar, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+        Matrix m = new Matrix();
+        m.setScale(d / avatar.getWidth(), d / avatar.getHeight());
+        m.postTranslate(x, y);
+        sh.setLocalMatrix(m);
+        p.setShader(sh);
+        canvas.drawCircle(x + d / 2, y + d / 2, d / 2, p);
     }
 
     /** Скругляет углы (до Android 12 лаунчер сам этого не делает). */

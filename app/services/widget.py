@@ -38,8 +38,8 @@ APK_NAME = "SgugitScheduleBot-widget.apk"
 ANDROID_PREVIEW_PATH = ANDROID_DIR / "preview.jpg"
 # Версия APK (как в widgets/android/.../BuildInfo.java — тест следит, чтобы совпадали).
 # Уходит в ответ виджету: приложение само предложит обновиться, если его версия старше.
-ANDROID_VERSION = 3
-ANDROID_VERSION_NAME = "1.2"
+ANDROID_VERSION = 4
+ANDROID_VERSION_NAME = "1.3"
 PLACED_HEADER = "X-Widget-Placed"  # «1» — запрос от виджета, который стоит на экране телефона
 KEY_HEADER = "X-Widget-Key"   # ключ в заголовке, а не в адресе: адреса оседают в журналах прокси
 TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{16,64}")

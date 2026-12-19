@@ -32,6 +32,34 @@ public class RenderTest {
     }
 
     @Test
+    public void botSignatureOnceInsideWidget() {
+        long now = Preview.at("2026-12-18T09:20");
+        Schedule msg = new Schedule();
+        msg.messageTitle = "Код виджета больше не действует";
+        msg.messageText = "Откройте бота.";
+        for (float[] s : SIZES) {
+            boolean small = s[0] < 250;
+            for (WidgetRenderer.Source src : WidgetRenderer.Source.values()) {
+                for (Schedule data : new Schedule[]{Demo.schedule(now), new Schedule()}) {
+                    AwtGfx g = new AwtGfx(Math.round(s[0] * 2), Math.round(s[1] * 2));
+                    WidgetRenderer.render(g, 2, Palette.of(false), data, src, now, false);
+                    boolean large = !small && s[1] >= 230;
+                    // «нет сети» важнее подписи; на большом подпись во второй строке остаётся.
+                    int expected = src == WidgetRenderer.Source.CACHE && !large ? 0 : 1;
+                    assertEquals(java.util.Arrays.toString(s) + " " + src, expected, g.avatars);
+                    if (g.avatars > 0) {
+                        assertTrue(g.avatarX >= 0 && g.avatarY >= 0);
+                        assertTrue(g.avatarX + g.avatarD <= g.img.getWidth() && g.avatarY + g.avatarD <= g.img.getHeight());
+                    }
+                }
+            }
+            AwtGfx g = new AwtGfx(Math.round(s[0] * 2), Math.round(s[1] * 2));
+            WidgetRenderer.render(g, 2, Palette.of(true), msg, WidgetRenderer.Source.LIVE, now, false);
+            assertEquals("сообщение — без подписи", 0, g.avatars);
+        }
+    }
+
+    @Test
     public void emptyAndMessage() {
         long now = Preview.at("2026-12-18T10:00");
         Schedule msg = new Schedule();

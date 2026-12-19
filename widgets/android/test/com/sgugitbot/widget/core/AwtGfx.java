@@ -20,6 +20,8 @@ import java.util.Map;
 public final class AwtGfx implements Gfx {
     public final BufferedImage img;
     private final Graphics2D g;
+    private static BufferedImage avatar;
+    private static boolean avatarTried;
     private static final Map<Integer, Font> FONTS = new HashMap<Integer, Font>();
 
     public AwtGfx(int w, int h) {
@@ -29,6 +31,32 @@ public final class AwtGfx implements Gfx {
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
         g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+    }
+
+    /** Сколько раз рисовали аватарку и где (для тестов). */
+    public int avatars;
+    public float avatarX, avatarY, avatarD;
+
+    @Override
+    public void drawAvatar(float x, float y, float d) {
+        avatars++;
+        avatarX = x; avatarY = y; avatarD = d;
+        synchronized (AwtGfx.class) {
+            if (!avatarTried) {
+                avatarTried = true;
+                try {
+                    avatar = ImageIO.read(new File(System.getProperty("avatar", "res/drawable-nodpi/bot_avatar.jpg")));
+                } catch (Exception e) {
+                    avatar = null;
+                }
+            }
+        }
+        if (avatar == null) { fillCircle(x + d / 2, y + d / 2, d / 2, 0xFF888888); return; }
+        Graphics2D g2 = (Graphics2D) g.create();
+        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        g2.setClip(new Ellipse2D.Float(x, y, d, d));
+        g2.drawImage(avatar, Math.round(x), Math.round(y), Math.round(d), Math.round(d), null);
+        g2.dispose();
     }
 
     static synchronized Font font(int weight) {

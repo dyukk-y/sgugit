@@ -35,7 +35,7 @@ const BOT_URL = `https://t.me/${BOT}`;
 //   menu      — главное меню.
 const link = (payload) => `${BOT_URL}?start=${payload}`;
 const dayLink = (key) => link(`d${key.replace(/-/g, "")}`);
-const VERSION = 6;
+const VERSION = 7;
 
 const PARAM = String(args.widgetParameter || "").toLowerCase();
 
@@ -492,11 +492,39 @@ const stateColor = (m) => (m.state === "now" ? C.accent : m.state === "later" ? 
 const whenText = (m) => (m.state === "now" ? `до ${m.hero.end}` : `в ${m.hero.start}`);
 const changedL = (l) => l.status === "changed" || l.status === "added";
 
+// Предупреждение вместо подписи бота: сейчас одно — «нет сети» (показано сохранённое расписание).
 function status(data, source) {
-  if (source === "demo") return ["пример", C.ink3];
-  if (source === "cache") return ["нет сети", C.red];
-  if (data.updated_at) return [`обновлено ${hm(new Date(data.updated_at))}`, C.ink3];
-  return [null];
+  return source === "cache" ? ["нет сети", C.red] : [null];
+}
+
+// ── Подпись бота: аватарка и @имя, серым и мелко ────────────
+let AVATAR_IMG;
+function avatarImage() {
+  if (AVATAR_IMG === undefined) {
+    try { AVATAR_IMG = Image.fromData(Data.fromBase64String(AVATAR_B64)); } catch (_) { AVATAR_IMG = null; }
+  }
+  return AVATAR_IMG;
+}
+function avatar(parent, size = 14) {
+  const img = avatarImage();
+  if (!img) return null;
+  const i = parent.addImage(img);
+  i.imageSize = new Size(size, size);
+  i.cornerRadius = size / 2;
+  return i;
+}
+function brand(parent, avatarOnly) {
+  const r = H(parent, 4);
+  r.centerAlignContent();
+  avatar(r, 14);
+  if (!avatarOnly) T(r, `@${BOT}`, F.m(10.5), C.ink3, 1).minimumScaleFactor = 0.85;
+  return r;
+}
+// Угол виджета: «нет сети», если расписание старое, иначе подпись бота.
+function corner(parent, data, source, avatarOnly) {
+  const [st, sc] = status(data, source);
+  if (st) return T(parent, st, F.m(10.5), sc, 1);
+  return brand(parent, avatarOnly);
 }
 
 // Состояние слева, время справа; в узкой колонке — короче («до 10:05»).
@@ -540,15 +568,15 @@ function heroBlock(parent, m, o) {
   const b = H(parent, 6);
   T(b, metaText(L, false), F.m(o.meta), C.ink2, 1).minimumScaleFactor = 0.85;
   b.addSpacer();
-  if (o.status && o.status[0]) T(b, o.status[0], F.m(10.5), o.status[1], 1);
+  if (o.data) corner(b, o.data, o.source, true);
 }
 
 // ── Размеры ─────────────────────────────────────────────────
 function small(w, m, data, source) {
   w.setPadding(14, 14, 14, 14);
   if (!m.hero) return emptyView(w, m, data, source, true);
-  heroBlock(w, m, { label: 12.5, room: 36, subject: 14.5, lines: 3, meta: 11.5, narrow: true,
-    status: source === "live" ? null : status(data, source) });
+  // Маленький виджет тесный: в углу только аватарка бота (или «нет сети»).
+  heroBlock(w, m, { label: 12.5, room: 36, subject: 14.5, lines: 3, meta: 11.5, narrow: true, data, source });
 }
 
 function medium(w, m, data, source) {
@@ -583,8 +611,9 @@ function medium(w, m, data, source) {
     line(b, subj(m.nextDay), F.r(12), C.ink2, 2);
   }
   b.addSpacer();
-  const [st, sc] = status(data, source);
-  if (st) line(b, st, F.m(10.5), sc, 1);
+  const foot = H(b);
+  corner(foot, data, source, false);
+  foot.addSpacer();
 }
 
 // Строка дня: время, предмет, аудитория; идущая пара отмечена полосой акцента.
@@ -610,8 +639,13 @@ function large(w, m, data, source) {
   T(top, dayTitle(m.hero ? m.day : m.today), F.b(16), C.ink, 1).minimumScaleFactor = 0.8;
   top.addSpacer();
   if (st) T(top, st, F.m(10.5), sc, 1);
+  // Подпись бота — справа во второй строке: дата в первой остаётся во всю ширину.
   const meta = [data.group, data.parity ? `${data.parity} неделя` : ""].filter(Boolean).join(", ");
-  if (meta) line(w, meta, F.m(12), C.ink2, 1);
+  const second = H(w, 8);
+  second.centerAlignContent();
+  if (meta) T(second, meta, F.m(12), C.ink2, 1).minimumScaleFactor = 0.85;
+  second.addSpacer();
+  brand(second, false);
 
   if (!m.hero) {
     w.addSpacer();
@@ -667,8 +701,10 @@ function emptyView(w, m, data, source, isSmall) {
   line(w, "Пар нет", F.b(isSmall ? 22 : 24), C.ink);
   line(w, "в ближайшую неделю", F.m(12.5), C.ink2);
   w.addSpacer();
-  const [st, sc] = status(data, source);
-  if (st && !isSmall) line(w, st, F.m(10.5), sc, 1);
+  const foot = H(w);
+  if (isSmall) foot.addSpacer();
+  corner(foot, data, source, isSmall);
+  if (!isSmall) foot.addSpacer();
 }
 
 function messageView(w, msg, isSmall) {
@@ -804,6 +840,9 @@ function demoData(now) {
   }
   return { v: 1, group: "ПГ-21", subgroup: null, parity: "нечётная", updated_at: now.toISOString(), hw_pending: 2, days };
 }
+
+// Аватарка бота для подписи на виджете (72×72, JPEG).
+const AVATAR_B64 = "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";
 
 // ── Запуск ──────────────────────────────────────────────────
 if (config.runsInWidget) {

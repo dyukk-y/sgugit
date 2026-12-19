@@ -19,7 +19,11 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from app import timeutil as tu
 
-FONTS = Path(__file__).resolve().parent.parent / "assets" / "fonts"
+ASSETS = Path(__file__).resolve().parent.parent / "assets"
+FONTS = ASSETS / "fonts"
+AVATAR = ASSETS / "bot-avatar.jpg"
+HANDLE = "@SgugitScheduleBot"
+BRAND, AV, AV_GAP = 10.5, 14, 4   # подпись бота: кегль, диаметр аватарки, отступ (dp)
 K = 2.0  # пикселей в dp
 
 REGULAR, MEDIUM, SEMIBOLD, BOLD, HEAVY = 400, 500, 600, 700, 800
@@ -36,6 +40,19 @@ WD = ["понедельник", "вторник", "среда", "четверг"
 WD_ACC = ["в понедельник", "во вторник", "в среду", "в четверг", "в пятницу", "в субботу", "в воскресенье"]
 MON = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября",
        "ноября", "декабря"]
+
+
+@lru_cache(maxsize=8)
+def _avatar(px: int) -> Image.Image | None:
+    """Аватарка бота в круге, px×px; нет файла — подпись без картинки."""
+    try:
+        img = Image.open(AVATAR).convert("RGBA").resize((px * 4, px * 4), Image.LANCZOS)
+    except OSError:
+        return None
+    mask = Image.new("L", img.size)
+    ImageDraw.Draw(mask).ellipse((0, 0, img.width - 1, img.height - 1), fill=255)
+    img.putalpha(mask)
+    return img.resize((px, px), Image.LANCZOS)
 
 
 @lru_cache(maxsize=64)
@@ -168,6 +185,11 @@ class Canvas:
     def text(self, s: str, x: float, bl: float, size: float, weight: int, color: tuple) -> None:
         self.d.text((x * K, bl * K), s, font=_font(weight, size * K), fill=color, anchor="ls")
 
+    def avatar(self, x: float, y: float, d: float) -> None:
+        img = _avatar(round(d * K))
+        if img is not None:
+            self.img.alpha_composite(img, (round(x * K), round(y * K)))
+
     def right(self, s: str, r: float, bl: float, size: float, weight: int, color: tuple) -> None:
         self.text(s, r - self.tw(s, size, weight), bl, size, weight, color)
 
@@ -246,12 +268,18 @@ class Renderer:
         h = self.m.hero
         return f"до {h.end}" if self.m.state == "now" else f"в {h.start}"
 
-    def status(self) -> str:
-        at = self.data.get("updated_at")
-        try:
-            return f"обновлено {datetime.fromisoformat(at):%H:%M}" if at else ""
-        except ValueError:
-            return ""
+    # ── подпись бота: аватарка и @имя, серым и мелко — как на телефоне ──
+    def brand_w(self) -> float:
+        return AV + AV_GAP + self.c.tw(HANDLE, BRAND, MEDIUM)
+
+    def avatar_at(self, x: float, bl: float) -> None:
+        self.c.avatar(x, bl - BRAND * 0.36 - AV / 2, AV)
+
+    def brand(self, x: float, bl: float, max_w: float) -> None:
+        self.avatar_at(x, bl)
+        room = max_w - AV - AV_GAP
+        if room >= self.c.tw(HANDLE, BRAND, MEDIUM) * 0.85:
+            self.c.one(HANDLE, x + AV + AV_GAP, bl, room, BRAND, MEDIUM, INK3)
 
     def state_row(self, x: float, right: float, top: float, size: float) -> None:
         c, bl, st = self.c, base(top, size), self.state_text()
@@ -295,7 +323,7 @@ class Renderer:
             y += sz * 1.16
         c.one(self.meta(h, False), x, bottom, meta_right - x, meta_size, MEDIUM, INK2)
 
-    def empty(self, small: bool) -> None:
+    def empty(self, small: bool, signed: bool = True) -> None:
         msg = self.data.get("message") if isinstance(self.data.get("message"), dict) else None
         title = str(msg.get("title") or "") if msg else "Пар нет"
         sub = str(msg.get("text") or "") if msg else "в ближайшие две недели"
@@ -313,13 +341,20 @@ class Renderer:
         for line in sub_lines:
             c.text(line, x, base(y, ssz), ssz, MEDIUM, INK2)
             y += ssz * 1.3
+        if msg or not signed:
+            return
+        if small:
+            self.avatar_at(c.W - x - AV, c.H - 14)
+        else:
+            self.brand(x, c.H - 14, width)
 
     # ── размеры ──
     def small(self) -> None:
         c = self.c
         if self.m.hero is None:
             return self.empty(True)
-        self.hero(14, c.W - 14, c.W - 14, 14, c.H - 14, 12.5, 36, 14.5, 3, 11.5)
+        self.hero(14, c.W - 14, c.W - 14 - AV - 8, 14, c.H - 14, 12.5, 36, 14.5, 3, 11.5)
+        self.avatar_at(c.W - 14 - AV, c.H - 14)   # тесно: только аватарка
 
     def medium(self) -> None:
         c, m = self.c, self.m
@@ -331,8 +366,7 @@ class Renderer:
         rx = x + left_w + 14
         c.d.rectangle((rx * K, (top + 1) * K, rx * K + K - 1, bottom * K), fill=RULE)
         cx, cr = rx + 15, right
-        st = self.status()
-        list_bottom = bottom - 18 if st else bottom
+        list_bottom = bottom - 18
         rest = m.after
         head = ("Потом сегодня" if m.hero.day == m.today else f"Потом {day_name(m.hero.day, m.today)}") if rest else "Больше пар нет"
         y = top
@@ -357,28 +391,30 @@ class Renderer:
             for ln in lines:
                 c.text(ln, cx, base(y, sz), sz, REGULAR, INK2)
                 y += sz * 1.25
-        if st:
-            c.one(st, cx, bottom, cr - cx, 10.5, MEDIUM, INK3)
+        self.brand(cx, bottom, cr - cx)
 
     def large(self) -> None:
         c, m, data = self.c, self.m, self.data
         x, right, bottom = 16, c.W - 16, c.H - 14
-        st = self.status()
-        st_w = c.tw(st, 10.5, MEDIUM) + 10 if st else 0
         if "message" in data:
             return self.empty(False)
-        c.one(day_title(m.day if m.hero else m.today), x, base(16, 16), right - x - st_w, 16, BOLD, INK, 0.8)
-        if st:
-            c.right(st, right, base(16, 16), 10.5, MEDIUM, INK3)
+        c.one(day_title(m.day if m.hero else m.today), x, base(16, 16), right - x, 16, BOLD, INK, 0.8)
         y = 16 + 21
         meta = data.get("group") or ""
         if data.get("parity"):
             meta = (f"{meta}, " if meta else "") + f"{data['parity']} неделя"
+        # Подпись бота — справа во второй строке: дата остаётся во всю ширину.
+        bw = self.brand_w()
+        full = right - x - bw - 10 >= min(c.tw(meta, 12, MEDIUM), (right - x) * 0.4)
         if meta:
-            c.one(meta, x, base(y, 12), right - x, 12, MEDIUM, INK2)
-            y += 16
+            c.one(meta, x, base(y, 12), right - x - (bw if full else AV) - 10, 12, MEDIUM, INK2)
+        if full:
+            self.brand(right - bw, base(y, 12), bw)
+        else:
+            self.avatar_at(right - AV, base(y, 12))
+        y += 16
         if m.hero is None:
-            return self.empty(False)
+            return self.empty(False, signed=False)   # подпись уже во второй строке
         h = m.hero
         y += 14
         self.state_row(x, right, y, 13)

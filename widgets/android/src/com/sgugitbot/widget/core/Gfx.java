@@ -31,6 +31,9 @@ public interface Gfx {
 
     void drawText(String s, float x, float baseline, float size, int weight, int argb);
 
+    /** Аватарка бота в круге диаметром d, левый верхний угол — x, y. */
+    void drawAvatar(float x, float y, float d);
+
 
     /**
      * Обратный отсчёт до момента untilMillis. Телефон ставит сюда живой счётчик
