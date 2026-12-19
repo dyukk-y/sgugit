@@ -32,6 +32,7 @@ class MigrationV14Tests(unittest.TestCase):
                 await db.execute("ALTER TABLE staff DROP COLUMN position")
                 await db.execute("ALTER TABLE chats DROP COLUMN notifications_on")
                 await db.execute("DROP TABLE IF EXISTS persistent_schedule_rules")
+                await db.execute("ALTER TABLE widget_tokens DROP COLUMN placed_on")
                 await db.execute("ALTER TABLE widget_tokens DROP COLUMN placed_at")
                 await db.execute("UPDATE meta SET v = ? WHERE k = ?", "11", "schema_version")
 

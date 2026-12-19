@@ -8,7 +8,7 @@ const seen = [];
 // «Фото» для фона: все 256 значений байта, чтобы заметить любую перекодировку по дороге.
 const PHOTO = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(400 * 1024, 0).map((_, i) => i % 256)]);
 const upstream = http.createServer((req, res) => {
-  seen.push({ url: req.url, key: req.headers['x-widget-key'], xff: req.headers['x-forwarded-for'], placed: req.headers['x-widget-placed'] });
+  seen.push({ url: req.url, key: req.headers['x-widget-key'], xff: req.headers['x-forwarded-for'], placed: req.headers['x-widget-placed'], client: req.headers['x-widget-client'] });
   if (req.url === '/w/bg') {
     res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, no-store' });
     return res.end(PHOTO);
@@ -89,5 +89,17 @@ test('«виджет на экране» пересылается только �
     if (sent !== null) headers['X-Widget-Placed'] = sent;
     await fetch(`${base}/w/s`, { headers });
     assert.strictEqual(seen[0].placed, got, String(sent));
+  }
+});
+
+test('приложение Android представляется — пересылаем только правильный вид', async () => {
+  const cases = [['android/4', 'android/4'], ['android/12', 'android/12'], ['ios/7', undefined],
+    ['android/4; x', undefined], ['android/', undefined], [null, undefined]];
+  for (const [sent, got] of cases) {
+    seen.length = 0;
+    const headers = { 'X-Widget-Key': 'AbCdEfGh_123-xyz' };
+    if (sent !== null) headers['X-Widget-Client'] = sent;
+    await fetch(`${base}/w/s`, { headers });
+    assert.strictEqual(seen[0].client, got, String(sent));
   }
 });

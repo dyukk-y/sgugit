@@ -202,21 +202,26 @@ class Repo:
                 return str(token)
         token = secrets.token_urlsafe(12)  # 16 символов [A-Za-z0-9_-], 96 бит
         await self.db.execute(
-            "INSERT INTO widget_tokens (user_id, token, created_at, last_used_at, placed_at) VALUES (?, ?, ?, 0, 0) "
+            "INSERT INTO widget_tokens (user_id, token, created_at, last_used_at, placed_at, placed_on) "
+            "VALUES (?, ?, ?, 0, 0, '') "
             "ON CONFLICT (user_id) DO UPDATE SET token = excluded.token, created_at = excluded.created_at, "
-            "last_used_at = 0, placed_at = 0", uid, token, now_ts())
+            "last_used_at = 0, placed_at = 0, placed_on = ''", uid, token, now_ts())
         return token
 
     async def widget_owner(self, token: str) -> dict | None:
-        """Чей это код: {'user_id', 'last_used_at', 'placed_at'} или None, если код сброшен или не существует."""
-        return await self.db.fetchone("SELECT user_id, last_used_at, placed_at FROM widget_tokens WHERE token = ?",
-                                      token)
+        """Чей это код: {'user_id', 'last_used_at', 'placed_at', 'placed_on'} или None, если код сброшен
+        или не существует."""
+        return await self.db.fetchone(
+            "SELECT user_id, last_used_at, placed_at, placed_on FROM widget_tokens WHERE token = ?", token)
 
-    async def widget_touch(self, uid: int, placed: bool = False) -> None:
-        """Код забирал расписание; placed — запрос пришёл от виджета, который стоит на экране."""
+    async def widget_touch(self, uid: int, placed: bool = False, phone: str = "ios") -> None:
+        """Код забирал расписание; placed — запрос пришёл от виджета, который стоит на экране
+        телефона phone («ios» или «and»)."""
         if placed:
-            await self.db.execute("UPDATE widget_tokens SET last_used_at = ?, placed_at = ? WHERE user_id = ?",
-                                  now_ts(), now_ts(), uid)
+            phone = "and" if phone == "and" else "ios"
+            await self.db.execute(
+                "UPDATE widget_tokens SET last_used_at = ?, placed_at = ?, placed_on = ? WHERE user_id = ?",
+                now_ts(), now_ts(), phone, uid)
         else:
             await self.db.execute("UPDATE widget_tokens SET last_used_at = ? WHERE user_id = ?", now_ts(), uid)
 
@@ -224,8 +229,15 @@ class Repo:
 
     async def widget_placed(self, uid: int) -> bool:
         """Виджет стоит на экране телефона: за последнюю неделю он сам забирал расписание по действующему коду."""
-        at = int(await self.db.scalar("SELECT placed_at FROM widget_tokens WHERE user_id = ?", uid) or 0)
-        return at > 0 and now_ts() - at < self.WIDGET_PLACED_TTL
+        return bool(await self.widget_placed_on(uid))
+
+    async def widget_placed_on(self, uid: int) -> str:
+        """На каком телефоне стоит виджет: «ios», «and» или пусто, если его нет на экране."""
+        row = await self.db.fetchone("SELECT placed_at, placed_on FROM widget_tokens WHERE user_id = ?", uid)
+        at = int((row or {}).get("placed_at") or 0)
+        if not (at > 0 and now_ts() - at < self.WIDGET_PLACED_TTL):
+            return ""
+        return "and" if row.get("placed_on") == "and" else "ios"
 
     async def widget_bg_version(self, uid: int) -> int:
         """Версия своего фона виджета; 0 — фона нет, виджет рисует рельеф."""

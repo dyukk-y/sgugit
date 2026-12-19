@@ -41,6 +41,7 @@ ANDROID_PREVIEW_PATH = ANDROID_DIR / "preview.jpg"
 ANDROID_VERSION = 4
 ANDROID_VERSION_NAME = "1.3"
 PLACED_HEADER = "X-Widget-Placed"  # «1» — запрос от виджета, который стоит на экране телефона
+CLIENT_HEADER = "X-Widget-Client"  # «android/4» — приложение Android; скрипт iPhone его не шлёт
 KEY_HEADER = "X-Widget-Key"   # ключ в заголовке, а не в адресе: адреса оседают в журналах прокси
 TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{16,64}")
 DAYS_AHEAD = 14          # две недели: хватает, чтобы после выходных и праздников показать следующий учебный день

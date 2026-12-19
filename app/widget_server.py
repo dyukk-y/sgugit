@@ -104,10 +104,13 @@ def build_app(repo: Repo, base_url: str, *, ensure_schedule: Callable[[int], Awa
         # «Стою на экране» сообщают только сами виджеты: скрипт, запущенный в Scriptable, и
         # приложение Android без виджета на рабочем столе заголовок не шлют.
         placed = request.headers.get(widget.PLACED_HEADER, "") == "1"
+        # Приложение Android представляется в X-Widget-Client, скрипт iPhone — нет.
+        phone = "and" if request.headers.get(widget.CLIENT_HEADER, "").startswith("android/") else "ios"
         now = tu.now_ts()
         if (now - int(owner.get("last_used_at") or 0) >= TOUCH_EVERY
-                or (placed and now - int(owner.get("placed_at") or 0) >= TOUCH_EVERY)):
-            await repo.widget_touch(uid, placed)
+                or (placed and (now - int(owner.get("placed_at") or 0) >= TOUCH_EVERY
+                                or owner.get("placed_on") != phone))):
+            await repo.widget_touch(uid, placed, phone)
         return uid
 
     async def answer(request: web.Request, token: str) -> web.Response:

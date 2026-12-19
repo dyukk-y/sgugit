@@ -148,6 +148,12 @@ class ServerTests(unittest.TestCase):
             self.assertFalse(await s.repo.widget_placed(100))
             await c.get("/w/s", headers={**hdr, widget.PLACED_HEADER: "1"})
             self.assertTrue(await s.repo.widget_placed(100))
+            self.assertEqual(await s.repo.widget_placed_on(100), "ios")   # скрипт iPhone не представляется
+            # Тот же код в приложении Android: сразу (не через час) запоминаем другой телефон.
+            await c.get("/w/s", headers={**hdr, widget.PLACED_HEADER: "1", widget.CLIENT_HEADER: "android/4"})
+            self.assertEqual(await s.repo.widget_placed_on(100), "and")
+            await c.get("/w/s", headers={**hdr, widget.CLIENT_HEADER: "android/4"})   # без виджета на экране
+            self.assertEqual(await s.repo.widget_placed_on(100), "and")
             # Чужой ключ — чужой фон (его нет), без ключа и с выдуманным — ничего.
             self.assertEqual((await c.get(widget.BG_URL, headers={widget.KEY_HEADER: other})).status, 404)
             self.assertEqual((await c.get(widget.BG_URL)).status, 400)
@@ -189,6 +195,30 @@ class BotTests(unittest.TestCase):
             self.assertEqual(bg_buttons(out), ["me:wg:bg"])
             self.assertNotIn("Когда виджет появится на экране", texts(out))
             self.assertEqual(bg_buttons(await do(s, 100, callback="me:wg:and")), ["me:wg:bg:and"])
+            await s.db.close()
+        run(go())
+
+    def test_first_screen_leads_to_background_of_placed_phone(self):
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            out = await do(s, 100, callback="me:wg")
+            self.assertFalse(bg_buttons(out))
+            self.assertIn("Какой у вас телефон?", texts(out))
+            await s.repo.widget_token(100)
+            await s.repo.widget_touch(100)                    # код вставлен, виджета на экране ещё нет
+            self.assertFalse(bg_buttons(await do(s, 100, callback="me:wg")))
+            await s.repo.widget_touch(100, placed=True)       # iPhone
+            out = await do(s, 100, callback="me:wg")
+            self.assertEqual(bg_buttons(out), ["me:wg:bg"])
+            self.assertIn("Виджет уже на экране вашего iPhone", texts(out))
+            self.assertIn("me:wg:ios", datas(out))            # инструкции остаются
+            self.assertTrue((await do(s, 100, callback="me:wg:bg")).state)
+            await s.repo.widget_touch(100, placed=True, phone="and")
+            out = await do(s, 100, callback="me:wg")
+            self.assertEqual(bg_buttons(out), ["me:wg:bg:and"])
+            self.assertIn("вашего телефона", texts(out))
+            await s.repo.widget_token(100, reset=True)        # новый код — виджет снова «не стоит»
+            self.assertFalse(bg_buttons(await do(s, 100, callback="me:wg")))
             await s.db.close()
         run(go())
 

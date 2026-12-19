@@ -70,16 +70,20 @@ def unavailable(ctx: Ctx) -> Out | None:
 
 # ── Экраны ───────────────────────────────────────────────────
 
-def choice_screen() -> Screen:
-    page = _page(TITLE, [
-        "Расписание прямо на экране телефона: какая пара идёт и сколько до её конца, что будет дальше "
-        "и в какой аудитории.",
-        "Виджет обновляется сам — открывать бота не нужно. Нажатие на виджет открывает расписание дня.",
-    ], done="Какой у вас телефон?")
-    return _screen(page, [
-        [Btn("🍏 iPhone", "me:wg:ios"), Btn("🤖 Android", "me:wg:and")],
-        nav("me:menu"),
-    ])
+async def choice_screen(ctx: Ctx) -> Screen:
+    phone = await ctx.repo.widget_placed_on(ctx.uid)
+    intro = ["Расписание прямо на экране телефона: какая пара идёт и сколько до её конца, что будет дальше "
+             "и в какой аудитории.",
+             "Виджет обновляется сам — открывать бота не нужно. Нажатие на виджет открывает расписание дня."]
+    kb: Kb = []
+    if phone:
+        # Виджет уже стоит: фон меняют отсюда, не листая инструкцию заново.
+        intro.append("✅ Виджет уже на экране вашего " + ("телефона." if phone == "and" else "iPhone.")
+                     + " Можно поставить на фон своё фото — «🖼 Фон виджета».")
+        kb.append([Btn("🖼 Фон виджета", "me:wg:bg" + (":and" if phone == "and" else ""), style="primary")])
+    page = _page(TITLE, intro, done="Инструкция и код — для какого телефона?" if phone else "Какой у вас телефон?")
+    kb += [[Btn("🍏 iPhone", "me:wg:ios"), Btn("🤖 Android", "me:wg:and")], nav("me:menu")]
+    return _screen(page, kb)
 
 
 async def ios_screen(ctx: Ctx) -> Screen:
@@ -355,7 +359,7 @@ async def _handle(ctx: Ctx, parts: list[str]) -> Out:
         if len(parts) > 1 and parts[1] == "reset":
             return await _bg_reset(ctx, android)
         return await _bg_screen(ctx, android)
-    return Out(screen=choice_screen())
+    return Out(screen=await choice_screen(ctx))
 
 
 async def open_android(ctx: Ctx) -> Out | None:

@@ -720,6 +720,9 @@ function widgetHeaders(req) {
   if (typeof key === 'string' && WIDGET_KEY.test(key)) headers['X-Widget-Key'] = key;
   // «Виджет стоит на экране» — только ровно «1»: по нему бот показывает кнопку «Фон виджета».
   if (req.headers['x-widget-placed'] === '1') headers['X-Widget-Placed'] = '1';
+  // Приложение Android: по нему бот знает, для какого телефона открывать «Фон виджета».
+  const client = req.headers['x-widget-client'];
+  if (typeof client === 'string' && /^android\/\d{1,6}$/.test(client)) headers['X-Widget-Client'] = client;
   return headers;
 }
 
