@@ -855,6 +855,21 @@ _INLINE_WEEKDAYS = {
 }
 
 
+_INLINE_DATE = re.compile(r"(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?")
+
+
+def _inline_date(token: str, today: date) -> date | None:
+    """«25.11» или «25.11.2027». Без года — текущий год (так и «29.02» работает в високосный)."""
+    m = _INLINE_DATE.fullmatch(token)
+    if not m:
+        return None
+    day, month, year = int(m[1]), int(m[2]), int(m[3]) if m[3] else today.year
+    try:
+        return date(year, month, day)
+    except ValueError:
+        return None
+
+
 def _parse_inline_query(raw: str, today: date) -> tuple[str, str, date]:
     """Разбирает «группа [сегодня|завтра|неделя|дата|день недели]»."""
     parts = raw.strip().split()
@@ -867,15 +882,9 @@ def _parse_inline_query(raw: str, today: date) -> tuple[str, str, date]:
         selected = today + timedelta(days=(_INLINE_WEEKDAYS[token] - today.weekday()) % 7)
         mode = "day"
     if mode is None:
-        from datetime import datetime
-        for fmt in ("%d.%m.%Y", "%d.%m"):
-            try:
-                parsed = datetime.strptime(token, fmt).date()
-                selected = parsed if fmt == "%d.%m.%Y" else parsed.replace(year=today.year)
-                mode = "day"
-                break
-            except ValueError:
-                continue
+        parsed = _inline_date(token, today)
+        if parsed is not None:
+            selected, mode = parsed, "day"
     if mode is None:
         return raw.strip(), "choices", today
     group = " ".join(parts[:-1]).strip()

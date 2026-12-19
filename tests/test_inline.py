@@ -45,6 +45,13 @@ class InlineQueryParsingTests(unittest.TestCase):
         self.assertEqual(_parse_inline_query("ИС-11 25.11.2027", self.today),
                          ("ИС-11", "day", date(2027, 11, 25)))
 
+    def test_feb_29_and_impossible_dates(self):
+        leap = date(2028, 2, 1)
+        self.assertEqual(_parse_inline_query("ИС-11 29.02", leap), ("ИС-11", "day", date(2028, 2, 29)))
+        self.assertEqual(_parse_inline_query("ИС-11 1.3", leap), ("ИС-11", "day", date(2028, 3, 1)))
+        for bad in ("29.02", "31.04", "00.05", "12.13", "1.2.3", "25.11.27"):
+            self.assertEqual(_parse_inline_query(f"ИС-11 {bad}", self.today)[1], "choices", bad)
+
     def test_weekday_resolves_to_next_occurrence(self):
         self.assertEqual(_parse_inline_query("ИС-11 пн", self.today),
                          ("ИС-11", "day", date(2026, 11, 16)))
