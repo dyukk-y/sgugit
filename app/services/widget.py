@@ -38,8 +38,8 @@ APK_NAME = "SgugitScheduleBot-widget.apk"
 ANDROID_PREVIEW_PATH = ANDROID_DIR / "preview.jpg"
 # Версия APK (как в widgets/android/.../BuildInfo.java — тест следит, чтобы совпадали).
 # Уходит в ответ виджету: приложение само предложит обновиться, если его версия старше.
-ANDROID_VERSION = 4
-ANDROID_VERSION_NAME = "1.3"
+ANDROID_VERSION = 5
+ANDROID_VERSION_NAME = "1.4"
 PLACED_HEADER = "X-Widget-Placed"  # «1» — запрос от виджета, который стоит на экране телефона
 CLIENT_HEADER = "X-Widget-Client"  # «android/4» — приложение Android; скрипт iPhone его не шлёт
 KEY_HEADER = "X-Widget-Key"   # ключ в заголовке, а не в адресе: адреса оседают в журналах прокси
@@ -163,6 +163,8 @@ async def payload(repo: Repo, uid: int, now: datetime) -> dict:
         "subgroup": sub,
         "parity": tu.week_parity(today, anchor),
         "updated_at": now.astimezone(tu.tz()).isoformat(),
+        # До какого дня включительно здесь расписание: без сети виджет живёт на нём сам.
+        "horizon": tu.iso(today + timedelta(days=DAYS_AHEAD)),
         "hw_pending": hw["active"],
         "apps": {"android": ANDROID_VERSION},
         # Своё фото на фоне: версия меняется при замене, 0 — рельеф. Само фото — GET /w/bg.

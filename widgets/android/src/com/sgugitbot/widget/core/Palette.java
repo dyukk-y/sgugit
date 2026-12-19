@@ -50,6 +50,12 @@ public final class Palette {
     public static final Palette PHOTO = new Palette(true, true,
             0xFF000000, 0xFFFFFFFF, 0xD6FFFFFF, 0xA8FFFFFF, 0xFF8BE8BE, 0xFFFFA08A, 0x47FFFFFF);
 
+    /** Та же палитра со своим цветом акцента (0 — без изменений). */
+    public Palette withAccent(int argb) {
+        if (argb == 0 || argb == accent) return this;
+        return new Palette(dark, photo, bg, ink, ink2, ink3, argb, red, rule);
+    }
+
     public static Palette of(boolean dark) {
         return dark ? DARK : LIGHT;
     }

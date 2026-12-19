@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Подложка превью «как обои»: видно, как ложится прозрачный фон. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <gradient android:angle="315" android:startColor="#FF8FA9B4" android:centerColor="#FFB7C4A9" android:endColor="#FFD9C9A3"/>
+    <corners android:radius="22dp"/>
+</shape>

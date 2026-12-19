@@ -381,6 +381,7 @@ class WidgetServerTests(unittest.TestCase):
             self.assertEqual([d["date"] for d in data["days"]],
                              ["2026-10-14", "2026-10-15", "2026-10-16", "2026-10-21", "2026-10-22"])
             self.assertIn("hw_pending", data)
+            self.assertEqual(data["horizon"], "2026-10-28")  # сегодня + 14 дней: дальше пары не точные
             await c.close(); await s.db.close()
         run(go())
 

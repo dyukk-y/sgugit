@@ -34,6 +34,14 @@ public interface Gfx {
     /** Аватарка бота в круге диаметром d, левый верхний угол — x, y. */
     void drawAvatar(float x, float y, float d);
 
+    /** Своё фото человека на весь холст (обрезка по центру). Возвращает false, если фото нет. */
+    boolean drawBackdrop();
+
+    /** Всё, что нарисовано до endLayer, ложится на холст с прозрачностью alpha (0…1). */
+    void beginLayer(float alpha);
+
+    void endLayer();
+
 
     /**
      * Обратный отсчёт до момента untilMillis. Телефон ставит сюда живой счётчик

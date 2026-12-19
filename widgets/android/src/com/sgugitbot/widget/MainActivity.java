@@ -24,7 +24,6 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.sgugitbot.widget.core.Pairing;
-import com.sgugitbot.widget.core.Palette;
 import com.sgugitbot.widget.core.Schedule;
 import com.sgugitbot.widget.core.WidgetRenderer;
 
@@ -89,6 +88,12 @@ public final class MainActivity extends Activity {
             @Override
             public void onClick(View v) {
                 pin();
+            }
+        });
+        findViewById(R.id.look).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, SettingsActivity.class));
             }
         });
         findViewById(R.id.refresh).setOnClickListener(new View.OnClickListener() {
@@ -208,16 +213,15 @@ public final class MainActivity extends Activity {
         // Ширина — как у карточки на экране (в пределах среднего виджета), высота — 2 ряда рабочего стола.
         float wDp = iv.getWidth() > 0 ? Math.max(260, Math.min(420, iv.getWidth() / density)) : 340, hDp = 160;
         AndroidGfx g = new AndroidGfx(Math.round(wDp * density), Math.round(hDp * density));
-        Bitmap photo = src == WidgetRenderer.Source.DEMO ? null : Background.load(this);
-        Palette palette = ScheduleWidget.palette(this, isDark(), photo);
-        if (photo != null) {
-            g.drawCover(photo);
-            photo.recycle();
-        }
+        com.sgugitbot.widget.core.Look look = store.look();
+        Bitmap photo = src == WidgetRenderer.Source.DEMO || !look.wantsPhoto() ? null : Background.load(this);
         Bitmap avatar = ScheduleWidget.avatar(this);
         g.avatar = avatar;
-        WidgetRenderer.Result r = WidgetRenderer.render(g, density, palette, s, src, now, false);
+        WidgetRenderer.Result r = ScheduleWidget.paint(this, g, density, isDark(), look, s, src, now, photo);
+        if (photo != null) photo.recycle();
         if (avatar != null) avatar.recycle();
+        // Прозрачный фон — показываем на подложке «как обои», иначе его не видно.
+        iv.setBackgroundResource(look.opacity < 100 ? R.drawable.preview_wall : R.drawable.preview_frame);
         iv.setImageBitmap(g.bitmap);
         iv.setContentDescription(r.description);
     }

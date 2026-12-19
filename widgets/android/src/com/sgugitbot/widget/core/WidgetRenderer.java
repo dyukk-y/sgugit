@@ -35,31 +35,41 @@ public final class WidgetRenderer {
 
     private final Gfx g;
     private final float s, W, H;
+    private final Size size;
     private final Palette p;
     private final Schedule data;
     private final Source src;
     private final long now;
+    private final Look look;
     private final Result res = new Result();
 
-    private WidgetRenderer(Gfx g, float scale, Palette p, Schedule data, Source src, long now) {
+    private WidgetRenderer(Gfx g, float scale, Palette p, Schedule data, Source src, long now, Look look) {
         this.g = g;
-        this.s = scale;
-        this.W = g.width() / scale;
-        this.H = g.height() / scale;
-        this.p = p;
+        this.look = look;
+        // Размер виджета — по настоящим dp; крупный текст — тот же виджет, нарисованный «ближе»:
+        // всё крупнее, а раскладка сама ужимается под меньшую ширину в dp.
+        this.size = sizeFor(g.width() / scale, g.height() / scale);
+        this.s = scale * look.textScale();
+        this.W = g.width() / s;
+        this.H = g.height() / s;
+        this.p = p.withAccent(look.accentColor(p.dark));
         this.data = data;
         this.src = src;
         this.now = now;
     }
 
     public static Result render(Gfx g, float scale, Palette p, Schedule data, Source src, long now, boolean forceNext) {
-        WidgetRenderer r = new WidgetRenderer(g, scale, p, data, src, now);
+        return render(g, scale, p, data, src, now, forceNext, new Look());
+    }
+
+    public static Result render(Gfx g, float scale, Palette p, Schedule data, Source src, long now, boolean forceNext,
+                                Look look) {
+        WidgetRenderer r = new WidgetRenderer(g, scale, p, data, src, now, look != null ? look : new Look());
         r.draw(forceNext);
         return r.res;
     }
 
     private void draw(boolean forceNext) {
-        Size size = sizeFor(W, H);
         background(size);
         res.nextRedraw = now + 30 * 60_000L;
         if (data.isMessage()) {
@@ -82,12 +92,29 @@ public final class WidgetRenderer {
      * нарисовал его на холсте, а здесь поверх ложится затемнение, чтобы белый текст читался.
      */
     private void background(Size size) {
+        float alpha = Math.max(0, Math.min(100, look.opacity)) / 100f;
+        if (alpha <= 0) return;                    // прозрачный виджет: видны обои
+        boolean layer = alpha < 1;
+        if (layer) g.beginLayer(alpha);
+        try {
+            backgroundOpaque(size);
+        } finally {
+            if (layer) g.endLayer();
+        }
+    }
+
+    private void backgroundOpaque(Size size) {
         if (p.photo) {
+            g.drawBackdrop();
             int h = g.height(), step = Math.max(1, Math.round(s));
             for (int y = 0; y < h; y += step) {
                 float t = y / (float) h;
                 g.fillRect(0, y, g.width(), Math.min(step, h - y), Palette.alpha(0xFF000000, 0.34f + 0.26f * t));
             }
+            return;
+        }
+        if (look.back == Look.BACK_PLAIN) {
+            g.fillRect(0, 0, g.width(), g.height(), p.bg);
             return;
         }
         float[] peak = size == Size.SMALL ? new float[]{0.84f, 0.14f}
@@ -144,13 +171,29 @@ public final class WidgetRenderer {
         return l.room.isEmpty() ? "—" : l.room;
     }
 
-    /** Предупреждение вместо подписи бота: сейчас одно — «нет сети» (показано сохранённое расписание). */
+    /**
+     * Пометка вместо подписи бота: «без сети» — показано сохранённое расписание. Оно верное
+     * (пары, время, чётность виджет считает сам), поэтому пометка спокойная, серая.
+     */
     private String status() {
-        return src == Source.CACHE ? "нет сети" : "";
+        return src == Source.CACHE ? "без сети" : "";
     }
 
     private int statusColor() {
-        return p.red;
+        return p.ink3;
+    }
+
+    /** Аватарка бота в правом нижнем углу (маленький виджет, узкие места). */
+    private void avatarAt(float right, float baseline) {
+        if (look.brand) g.drawAvatar((right - AVATAR) * s, (baseline - BRAND_SIZE * 0.36f - AVATAR / 2) * s, AVATAR * s);
+    }
+
+    /** «в ближайшие две недели»; без сети — до какого дня расписание сохранено. */
+    private String horizonText() {
+        java.time.LocalDate until = src == Source.CACHE ? data.coveredUntil() : null;
+        java.time.LocalDate today = java.time.Instant.ofEpochMilli(now).atZone(Schedule.ZONE).toLocalDate();
+        if (until == null || !until.isBefore(today.plusDays(13))) return "в ближайшие две недели";
+        return "до " + Words.dayMonth(until);
     }
 
     // ── Подпись бота: аватарка и @имя, серым и мелко — на месте строки состояния ──
@@ -163,6 +206,7 @@ public final class WidgetRenderer {
 
     /** Подпись с левым краем в x на базовой линии baseline; не шире maxW (иначе только аватарка). */
     private void brand(float x, float baseline, float maxW) {
+        if (!look.brand) return;
         float ay = baseline - BRAND_SIZE * 0.36f - AVATAR / 2;
         g.drawAvatar(x * s, ay * s, AVATAR * s);
         float tx = x + AVATAR + AVATAR_GAP;
@@ -253,10 +297,10 @@ public final class WidgetRenderer {
         if (m.hero == null) { empty(true); return; }
         // Маленький виджет тесный: вместо подписи — только аватарка бота в углу.
         String st = status();
-        float corner = st.isEmpty() ? AVATAR : tw(st, BRAND_SIZE, Gfx.MEDIUM);
-        hero(m, x, right, right - corner - 8, 14, bottom, 12.5f, 36, 14.5f, 3, 11.5f, false);
+        float corner = !st.isEmpty() ? tw(st, BRAND_SIZE, Gfx.MEDIUM) + 8 : look.brand ? AVATAR + 8 : 0;
+        hero(m, x, right, right - corner, 14, bottom, 12.5f, 36, 14.5f, 3, 11.5f, false);
         if (!st.isEmpty()) textRight(st, right, bottom, BRAND_SIZE, Gfx.MEDIUM, statusColor());
-        else g.drawAvatar((right - AVATAR) * s, (bottom - BRAND_SIZE * 0.36f - AVATAR / 2) * s, AVATAR * s);
+        else avatarAt(right, bottom);
     }
 
     private void medium(Model m) {
@@ -269,7 +313,8 @@ public final class WidgetRenderer {
         g.fillRect(rx * s, (top + 1) * s, Math.max(1, s), (bottom - top - 1) * s, p.rule);
         float cx = rx + 15, cr = right;
         String st = status();
-        float listBottom = bottom - 18;   // внизу колонки — подпись бота или «нет сети»
+        // внизу колонки — подпись бота или «без сети»; без них список занимает всю высоту
+        float listBottom = st.isEmpty() && !look.brand ? bottom : bottom - 18;
         List<Schedule.Lesson> rest = m.after;
         String head = !rest.isEmpty()
                 ? (m.hero.date.equals(m.today) ? "Потом сегодня" : "Потом " + Words.dayName(m.hero.date, m.today))
@@ -311,20 +356,28 @@ public final class WidgetRenderer {
         fitText(Words.dayTitle(m.hero != null ? m.day : m.today), x, base(16, 16), right - x - stW, 16, Gfx.BOLD, p.ink, 0.8f);
         if (!st.isEmpty()) textRight(st, right, base(16, 16), 10.5f, Gfx.MEDIUM, statusColor());
         float y = 16 + 21;
-        String meta = data.group;
-        if (!data.parity.isEmpty()) meta = (meta.isEmpty() ? "" : meta + ", ") + data.parity + " неделя";
+        String meta = "";
+        if (look.group) {
+            meta = data.group;
+            String parity = data.parityOn(m.hero != null ? m.day : m.today);
+            if (!parity.isEmpty()) meta = (meta.isEmpty() ? "" : meta + ", ") + parity + " неделя";
+        }
         // Подпись бота — справа во второй строке: дата в первой строке остаётся во всю ширину.
-        float bw = brandWidth();
-        boolean full = right - x - bw - 10 >= Math.min(tw(meta, 12, Gfx.MEDIUM), (right - x) * 0.4f);
-        float metaW = right - x - (full ? bw : AVATAR) - 10;
-        if (!meta.isEmpty()) fitText(meta, x, base(y, 12), metaW, 12, Gfx.MEDIUM, p.ink2, 0.85f);
-        if (full) brandRight(right, base(y, 12));
-        else g.drawAvatar((right - AVATAR) * s, (base(y, 12) - BRAND_SIZE * 0.36f - AVATAR / 2) * s, AVATAR * s);
-        y += 16;
+        if (!meta.isEmpty() || look.brand) {
+            float bw = look.brand ? brandWidth() : 0;
+            boolean full = look.brand && right - x - bw - 10 >= Math.min(tw(meta, 12, Gfx.MEDIUM), (right - x) * 0.4f);
+            float metaW = right - x - (full ? bw + 10 : look.brand ? AVATAR + 10 : 0);
+            if (!meta.isEmpty()) fitText(meta, x, base(y, 12), metaW, 12, Gfx.MEDIUM, p.ink2, 0.85f);
+            if (full) brandRight(right, base(y, 12));
+            else avatarAt(right, base(y, 12));
+            y += 16;
+        } else {
+            y -= 2;
+        }
         if (m.hero == null) {
             float mid = (y + bottom) / 2 - 20;
             text("Пар нет", x, base(mid, 24), 24, Gfx.BOLD, p.ink);
-            text("В ближайшие две недели занятий не найдено", x, base(mid + 32, 13), 13, Gfx.MEDIUM, p.ink2);
+            fitText(Words.cap(horizonText()) + " занятий не найдено", x, base(mid + 32, 13), right - x, 13, Gfx.MEDIUM, p.ink2, 0.8f);
             return;
         }
         Schedule.Lesson L = m.hero;
@@ -334,9 +387,10 @@ public final class WidgetRenderer {
         float bl = roomRow(L, x, right, y, 46);
         y = subject(L, x, right, bl + 46 * 0.3f, 19, 2, bl + 46 * 0.3f + 19 * 1.16f * 2);
         y += 3;
-        fitText(meta(L, true), x, base(y, 12.5f), right - x, 12.5f, Gfx.MEDIUM, p.ink2, 0.85f);
+        fitText(meta(L, look.teacher), x, base(y, 12.5f), right - x, 12.5f, Gfx.MEDIUM, p.ink2, 0.85f);
         y += 12.5f * 1.3f + 3;
-        boolean soon = m.state == Model.State.NOW || (m.state == Model.State.NEXT && L.startMs - now < 3 * 3600_000L);
+        boolean soon = look.timer
+                && (m.state == Model.State.NOW || (m.state == Model.State.NEXT && L.startMs - now < 3 * 3600_000L));
         if (soon) {
             String lab = m.state == Model.State.NOW ? "До конца пары" : "До начала";
             float tb = base(y, 12.5f);
@@ -372,7 +426,7 @@ public final class WidgetRenderer {
         }
         if (more) text("ещё " + Words.pairs(list.size() - n), x + 11, base(y, 12), 12, Gfx.MEDIUM, p.ink3);
 
-        String hw = data.hwPending > 0 ? "Задания: " + data.hwPending : "";
+        String hw = look.hw && data.hwPending > 0 ? "Задания: " + data.hwPending : "";
         float hwW = hw.isEmpty() ? 0 : tw(hw, 12, Gfx.MEDIUM) + 10;
         if (m.nextDay != null) {
             String nd = Words.cap(Words.dayName(m.nextDay.date, m.today)) + " " + Words.pairs(m.countOn(m.nextDay.date))
@@ -414,10 +468,10 @@ public final class WidgetRenderer {
         float x = 14, right = W - 14, bottom = H - 14;
         float mid = (14 + bottom) / 2 - 18;
         text("Пар нет", x, base(mid, small ? 22 : 24), small ? 22 : 24, Gfx.BOLD, p.ink);
-        text("в ближайшие две недели", x, base(mid + 30, 12.5f), 12.5f, Gfx.MEDIUM, p.ink2);
+        fitText(horizonText(), x, base(mid + 30, 12.5f), right - x, 12.5f, Gfx.MEDIUM, p.ink2, 0.8f);
         String st = status();
         if (!st.isEmpty()) fitText(st, x, bottom, right - x, BRAND_SIZE, Gfx.MEDIUM, statusColor(), 0.85f);
-        else if (small) g.drawAvatar((right - AVATAR) * s, (bottom - BRAND_SIZE * 0.36f - AVATAR / 2) * s, AVATAR * s);
+        else if (small) avatarAt(right, bottom);
         else brand(x, bottom, right - x);
     }
 
@@ -438,7 +492,7 @@ public final class WidgetRenderer {
 
     /** Текст для TalkBack: виджет — картинка, поэтому смысл проговариваем словами. */
     private String describe(Model m) {
-        if (m.hero == null) return "Пар нет в ближайшие две недели";
+        if (m.hero == null) return "Пар нет " + horizonText();
         Schedule.Lesson l = m.hero;
         String room = l.room.isEmpty() ? "" : ", аудитория " + l.room;
         return stateText(m) + ": " + l.subject + ", " + Words.kindName(l.kind) + room + ", " + l.start + "–" + l.end;

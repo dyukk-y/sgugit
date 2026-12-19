@@ -19,7 +19,10 @@ import java.util.Map;
 /** Холст на java.awt для тестов и картинок предпросмотра. Шрифт — Roboto, как на Android. */
 public final class AwtGfx implements Gfx {
     public final BufferedImage img;
-    private final Graphics2D g;
+    private Graphics2D g;
+    /** Своё фото для фона (для превью и тестов). */
+    public BufferedImage backdrop;
+    private final java.util.ArrayDeque<Object[]> layers = new java.util.ArrayDeque<Object[]>();
     private static BufferedImage avatar;
     private static boolean avatarTried;
     private static final Map<Integer, Font> FONTS = new HashMap<Integer, Font>();
@@ -144,6 +147,34 @@ public final class AwtGfx implements Gfx {
         Graphics2D g2 = (Graphics2D) g.create();
         g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
         g2.drawImage(photo, (img.getWidth() - w) / 2, (img.getHeight() - h) / 2, w, h, null);
+        g2.dispose();
+    }
+
+    @Override
+    public boolean drawBackdrop() {
+        if (backdrop == null) return false;
+        drawCover(backdrop);
+        return true;
+    }
+
+    /** Слой: рисуем в отдельную картинку, в endLayer кладём её с прозрачностью. */
+    @Override
+    public void beginLayer(float alpha) {
+        BufferedImage layer = new BufferedImage(img.getWidth(), img.getHeight(), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D lg = layer.createGraphics();
+        lg.setRenderingHints(g.getRenderingHints());
+        layers.push(new Object[]{g, layer, Math.max(0f, Math.min(1f, alpha))});
+        g = lg;
+    }
+
+    @Override
+    public void endLayer() {
+        Object[] top = layers.pop();
+        g.dispose();
+        g = (Graphics2D) top[0];
+        Graphics2D g2 = (Graphics2D) g.create();
+        g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, (Float) top[2]));
+        g2.drawImage((BufferedImage) top[1], 0, 0, null);
         g2.dispose();
     }
 

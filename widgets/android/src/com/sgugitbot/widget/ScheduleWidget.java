@@ -20,6 +20,7 @@ import android.view.View;
 import android.widget.RemoteViews;
 
 import com.sgugitbot.widget.core.Demo;
+import com.sgugitbot.widget.core.Look;
 import com.sgugitbot.widget.core.Palette;
 import com.sgugitbot.widget.core.Schedule;
 import com.sgugitbot.widget.core.WidgetRenderer;
@@ -31,6 +32,10 @@ import com.sgugitbot.widget.core.WidgetRenderer;
  * расписание с сервера; кроме того, сами перерисовываемся в начале и в конце пары и в полночь
  * (точный будильник, который не будит телефон). Картинка рисуется в двух темах сразу,
  * лаунчер сам показывает нужную, когда телефон переключает светлую и тёмную тему.
+ *
+ * Без интернета виджет работает сам: расписание на две недели вперёд лежит в кэше, текущая
+ * и следующая пара, смена дня и чётность недели считаются на телефоне. Не вышло обновиться —
+ * система разбудит нас, как только появится сеть (NetJob).
  */
 public final class ScheduleWidget extends AppWidgetProvider {
     static final String TAG = "SgugitWidget";
@@ -88,12 +93,14 @@ public final class ScheduleWidget extends AppWidgetProvider {
         try {
             Api.Reply r = Api.fetch(store.base(), store.token(), placed(context));
             store.saved(r.json, now);
+            NetJob.cancel(context);
             // Своё фото на фоне: только по настоящему расписанию, не по служебному сообщению.
             if (!r.schedule.isMessage()) Background.sync(context, store, r.schedule.bg);
             return true;
         } catch (Exception e) {
             Log.i(TAG, "нет связи с сервером бота: " + e.getMessage());
             store.failed(now);
+            NetJob.schedule(context);
             return false;
         }
     }
@@ -113,17 +120,19 @@ public final class ScheduleWidget extends AppWidgetProvider {
         AppWidgetManager mgr = AppWidgetManager.getInstance(context);
         int[] ids = mgr.getAppWidgetIds(new ComponentName(context, ScheduleWidget.class));
         long next = Long.MAX_VALUE;
-        Bitmap photo = ids.length > 0 && new Store(context).linked() ? Background.load(context) : null;
+        Store store = new Store(context);
+        Look look = store.look();
+        Bitmap photo = ids.length > 0 && store.linked() && look.wantsPhoto() ? Background.load(context) : null;
         Bitmap avatar = ids.length > 0 ? avatar(context) : null;
         try {
             for (int id : ids) {
                 try {
-                    next = Math.min(next, draw(context, mgr, id, 1, photo, avatar));
+                    next = Math.min(next, draw(context, mgr, id, 1, photo, avatar, look));
                 } catch (RuntimeException e) {
                     // Чаще всего — лаунчер не принял картинки по размеру: рисуем вдвое меньше.
                     Log.w(TAG, "виджет " + id + ": пробую картинку поменьше", e);
                     try {
-                        next = Math.min(next, draw(context, mgr, id, 0.25, photo, avatar));
+                        next = Math.min(next, draw(context, mgr, id, 0.25, photo, avatar, look));
                     } catch (Throwable t) {
                         Log.w(TAG, "не удалось нарисовать виджет " + id, t);
                     }
@@ -143,9 +152,20 @@ public final class ScheduleWidget extends AppWidgetProvider {
         Schedule s = store.cached(now);
         if (s == null) {
             Schedule wait = new Schedule();
-            wait.messageTitle = "Загружаю расписание…";
-            wait.messageText = "Если долго ничего не меняется, проверьте интернет и откройте приложение.";
+            wait.messageTitle = store.json() == null ? "Загружаю расписание…" : "Расписание устарело";
+            wait.messageText = "Подключитесь к интернету — виджет обновится сам.";
             return new Object[]{wait, WidgetRenderer.Source.LIVE};
+        }
+        // Сохранённое расписание кончилось: дальше без сети виджет не видит — честно говорим об этом.
+        java.time.LocalDate today = java.time.Instant.ofEpochMilli(now).atZone(Schedule.ZONE).toLocalDate();
+        java.time.LocalDate until = s.isMessage() ? null : s.coveredUntil();
+        if (until != null && today.isAfter(until)) {
+            Schedule old = new Schedule();
+            old.messageTitle = "Расписание устарело";
+            old.messageText = "Нет связи с сервером бота с " + com.sgugitbot.widget.core.Words.dayMonth(
+                    java.time.Instant.ofEpochMilli(store.fetchedAt()).atZone(Schedule.ZONE).toLocalDate())
+                    + ". Подключитесь к интернету — виджет обновится сам.";
+            return new Object[]{old, WidgetRenderer.Source.CACHE};
         }
         boolean offline = store.failedAt() > 0 && now - store.fetchedAt() > 45 * 60_000L;
         return new Object[]{s, offline ? WidgetRenderer.Source.CACHE : WidgetRenderer.Source.LIVE};
@@ -167,7 +187,19 @@ public final class ScheduleWidget extends AppWidgetProvider {
         return photo != null ? Palette.PHOTO : Colors.palette(context, dark);
     }
 
-    private static long draw(Context context, AppWidgetManager mgr, int id, double share, Bitmap photo, Bitmap avatar) {
+    /**
+     * Одна картинка виджета с настройками вида: её же показывают превью в приложении и экран настроек.
+     * systemDark — тема телефона (для «как в телефоне»), photo — своё фото или null.
+     */
+    static WidgetRenderer.Result paint(Context context, AndroidGfx g, float scale, boolean systemDark, Look look,
+                                       Schedule s, WidgetRenderer.Source src, long now, Bitmap photo) {
+        Bitmap bg = src == WidgetRenderer.Source.DEMO || !look.wantsPhoto() ? null : photo;
+        g.backdrop = bg;
+        return WidgetRenderer.render(g, scale, palette(context, look.dark(systemDark), bg), s, src, now, false, look);
+    }
+
+    private static long draw(Context context, AppWidgetManager mgr, int id, double share, Bitmap photo, Bitmap avatar,
+                             Look look) {
         Resources res = context.getResources();
         float density = res.getDisplayMetrics().density;
         Bundle o = mgr.getAppWidgetOptions(id);
@@ -191,9 +223,7 @@ public final class ScheduleWidget extends AppWidgetProvider {
             boolean dark = t == 1;
             AndroidGfx g = new AndroidGfx(w, h);
             g.avatar = avatar;
-            Bitmap bg = src == WidgetRenderer.Source.DEMO ? null : photo;
-            if (bg != null) g.drawCover(bg);
-            WidgetRenderer.Result r = WidgetRenderer.render(g, scale, palette(context, dark, bg), s, src, now, false);
+            WidgetRenderer.Result r = paint(context, g, scale, dark, look, s, src, now, photo);
             if (Build.VERSION.SDK_INT < 31) g.roundCorners(16 * scale);
             rv.setImageViewBitmap(dark ? R.id.img_dark : R.id.img_light, g.bitmap);
             int timer = dark ? R.id.timer_dark : R.id.timer_light;

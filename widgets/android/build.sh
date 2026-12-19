@@ -87,6 +87,7 @@ preview() {
   $J com.sgugitbot.widget.core.Preview "$OUT/preview"
   $J com.sgugitbot.widget.core.Preview --picker res/drawable-nodpi/widget_preview.png
   $J com.sgugitbot.widget.core.Preview --showcase "$ROOT/preview.jpg"
+  $J com.sgugitbot.widget.core.Preview --looks "$OUT/preview/looks.png"
 }
 
 keystore() {

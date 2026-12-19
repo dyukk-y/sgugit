@@ -28,6 +28,11 @@ public final class Words {
         return cap(WD[day.getDayOfWeek().getValue() - 1]) + ", " + day.getDayOfMonth() + " " + MON[day.getMonthValue() - 1];
     }
 
+    /** «2 января». */
+    public static String dayMonth(LocalDate day) {
+        return day.getDayOfMonth() + " " + MON[day.getMonthValue() - 1];
+    }
+
     public static String plural(int n, String one, String few, String many) {
         int a = n % 10, b = n % 100;
         if (a == 1 && b != 11) return n + " " + one;

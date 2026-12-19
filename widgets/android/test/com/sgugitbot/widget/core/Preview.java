@@ -122,7 +122,67 @@ public final class Preview {
         wr.dispose();
     }
 
+    /** Лист «вид виджета»: одни и те же данные с разными настройками, на подложке-обоях. */
+    static void looks(File out) throws Exception {
+        long now = at("2026-12-18T09:20");
+        String[] names = {"Как есть", "Тёмная, синий", "Однотонный, фиолетовый", "Прозрачный 0%", "Полупрозрачный 60%, светлая",
+                "Крупный текст", "Мельче, без лишнего", "Своё фото"};
+        Look[] ls = new Look[names.length];
+        for (int i = 0; i < ls.length; i++) ls[i] = new Look();
+        ls[1].theme = Look.THEME_DARK; ls[1].accent = 2;
+        ls[2].back = Look.BACK_PLAIN; ls[2].accent = 3;
+        ls[3].opacity = 0; ls[3].theme = Look.THEME_LIGHT;
+        ls[4].opacity = 60; ls[4].theme = Look.THEME_LIGHT; ls[4].accent = 5;
+        ls[5].text = Look.TEXT_LARGE;
+        ls[6].text = Look.TEXT_SMALL; ls[6].brand = false; ls[6].group = false; ls[6].teacher = false; ls[6].hw = false; ls[6].timer = false;
+        ls[7].back = Look.BACK_PHOTO;
+        float k = 2f;
+        int cols = 2, cellW = Math.round((360 + 170 + 18) * k) + 40, cellH = Math.round(380 * k) + 90;
+        int w = cols * cellW + 40, h = ((names.length + cols - 1) / cols) * cellH + 40;
+        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = img.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        g.setPaint(new java.awt.GradientPaint(0, 0, new Color(0x8FA9B4), w, h, new Color(0xD9C9A3)));
+        g.fillRect(0, 0, w, h);
+        BufferedImage photo = new BufferedImage(400, 300, BufferedImage.TYPE_INT_RGB);
+        Graphics2D pg = photo.createGraphics();
+        pg.setPaint(new java.awt.GradientPaint(0, 0, new Color(0x2E5E8C), 400, 300, new Color(0xE08A3C)));
+        pg.fillRect(0, 0, 400, 300);
+        pg.setColor(new Color(0x1E3B2A));
+        pg.fillOval(-60, 180, 300, 200);
+        pg.fillOval(180, 200, 320, 180);
+        pg.dispose();
+        for (int i = 0; i < names.length; i++) {
+            int x0 = 20 + (i % cols) * cellW, y0 = 20 + (i / cols) * cellH;
+            g.setColor(new Color(0x15171A));
+            g.setFont(AwtGfx.font(Gfx.SEMIBOLD).deriveFont(30f));
+            g.drawString(names[i], x0 + 10, y0 + 40);
+            float[][] sz = {{360, 380}, {170, 170}};
+            int x = x0 + 10;
+            for (float[] s2 : sz) {
+                AwtGfx wg = new AwtGfx(Math.round(s2[0] * k), Math.round(s2[1] * k));
+                Palette p = Palette.of(ls[i].dark(false));
+                if (ls[i].back == Look.BACK_PHOTO) { wg.backdrop = photo; p = Palette.PHOTO; }
+                WidgetRenderer.render(wg, k, p, Demo.schedule(now), WidgetRenderer.Source.LIVE, now, false, ls[i]);
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setClip(new RoundRectangle2D.Float(x, y0 + 60, wg.img.getWidth(), wg.img.getHeight(), 44, 44));
+                g2.drawImage(wg.img, x, y0 + 60, null);
+                g2.dispose();
+                x += wg.img.getWidth() + Math.round(18 * k);
+            }
+        }
+        g.dispose();
+        out.getParentFile().mkdirs();
+        javax.imageio.ImageIO.write(img, "png", out);
+    }
+
     public static void main(String[] args) throws Exception {
+        if (args.length == 2 && "--looks".equals(args[0])) {
+            looks(new File(args[1]));
+            return;
+        }
         if (args.length == 2 && "--showcase".equals(args[0])) {
             showcase(new File(args[1]));
             return;

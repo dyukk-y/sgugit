@@ -3,6 +3,7 @@ package com.sgugitbot.widget;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import com.sgugitbot.widget.core.Look;
 import com.sgugitbot.widget.core.Pairing;
 import com.sgugitbot.widget.core.Schedule;
 
@@ -43,13 +44,35 @@ final class Store {
         Background.clear(app);
     }
 
+    // ── Вид виджета: в отдельном файле, чтобы «Отключить расписание» его не сбрасывало ──
+    private SharedPreferences lookPrefs() {
+        return app.getSharedPreferences("look", Context.MODE_PRIVATE);
+    }
+
+    Look look() {
+        return Look.decode(lookPrefs().getString("v", null));
+    }
+
+    void setLook(Look l) {
+        lookPrefs().edit().putString("v", l.encode()).apply();
+    }
+
     /** Версия скачанного фото для фона (0 — фото нет, на фоне рельеф). */
     long bgVersion() {
         return prefs.getLong("bg", 0);
     }
 
     void bgSaved(long ver) {
+        long old = bgVersion();
         prefs.edit().putLong("bg", ver).apply();
+        // Прислал боту новое фото — значит, хочет его видеть, даже если раньше выбрал рельеф.
+        if (ver > 0 && ver != old) {
+            Look l = look();
+            if (l.back != Look.BACK_AUTO && l.back != Look.BACK_PHOTO) {
+                l.back = Look.BACK_AUTO;
+                setLook(l);
+            }
+        }
     }
 
     String json() {
@@ -73,10 +96,16 @@ final class Store {
         prefs.edit().putLong("failed", now).apply();
     }
 
-    /** Расписание из кэша; устаревшее больше чем на неделю не показываем. */
+    /** Кэш хранится, пока может пригодиться: расписание в нём — на две недели вперёд. */
+    static final long KEEP = 30 * 86400_000L;
+
+    /**
+     * Расписание из кэша. Без сети виджет живёт на нём сам: текущая пара, следующая,
+     * переход дней и чётность недели считаются на телефоне. Устаревшее — см. ScheduleWidget.data.
+     */
     Schedule cached(long now) {
         String j = json();
-        if (j == null || now - fetchedAt() > 7 * 86400_000L) return null;
+        if (j == null || now - fetchedAt() > KEEP || fetchedAt() > now + 86400_000L) return null;
         try {
             return Schedule.parse(j);
         } catch (Exception e) {

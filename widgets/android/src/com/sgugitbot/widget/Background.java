@@ -27,6 +27,12 @@ final class Background {
         return new File(c.getFilesDir(), FILE);
     }
 
+    /** Своё фото уже скачано. */
+    static boolean exists(Context c) {
+        File f = file(c);
+        return f.isFile() && f.length() > 0;
+    }
+
     static void clear(Context c) {
         File f = file(c);
         if (f.exists() && !f.delete()) Log.w(ScheduleWidget.TAG, "не удалось удалить фон");

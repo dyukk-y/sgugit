@@ -21,6 +21,8 @@ final class AndroidGfx implements Gfx {
     private final Canvas canvas;
     /** Аватарка бота для подписи на виджете; null — подпись без картинки. */
     Bitmap avatar;
+    /** Своё фото для фона; null — фото нет. */
+    Bitmap backdrop;
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), stroke = new Paint(Paint.ANTI_ALIAS_FLAG),
             text = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
 
@@ -102,6 +104,24 @@ final class AndroidGfx implements Gfx {
 
     /** Живой счётчик ставит RemoteViews (Chronometer) — на картинке его нет. */
     @Override public void drawTimer(long until, long now, float x, float baseline, float size, int weight, int argb) {
+    }
+
+    @Override
+    public boolean drawBackdrop() {
+        if (backdrop == null || backdrop.isRecycled()) return false;
+        drawCover(backdrop);
+        return true;
+    }
+
+    @Override
+    public void beginLayer(float alpha) {
+        int a = Math.round(Math.max(0f, Math.min(1f, alpha)) * 255);
+        canvas.saveLayerAlpha(0, 0, bitmap.getWidth(), bitmap.getHeight(), a);
+    }
+
+    @Override
+    public void endLayer() {
+        canvas.restore();
     }
 
     /** Фото на весь холст с обрезкой по центру, как centerCrop. */

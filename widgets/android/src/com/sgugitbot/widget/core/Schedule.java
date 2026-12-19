@@ -42,6 +42,8 @@ public final class Schedule {
 
     public String group = "", parity = "";
     public long updatedMs;
+    /** До какого дня включительно в ответе есть расписание (null — старый сервер: день обновления + 14). */
+    public LocalDate horizon;
     public int hwPending;
     /** Версия своего фото на фоне (0 — геодезический рельеф). */
     public long bg;
@@ -74,6 +76,12 @@ public final class Schedule {
         JSONObject apps = o.optJSONObject("apps");
         if (apps != null) s.androidVersion = Math.max(0, Math.min(1_000_000, apps.optInt("android", 0)));
         s.updatedMs = instant(o.optString("updated_at", ""), 0);
+        try {
+            String h = o.optString("horizon", "");
+            if (!h.isEmpty()) s.horizon = LocalDate.parse(h);
+        } catch (RuntimeException e) {
+            s.horizon = null;
+        }
         for (int i = 0; i < days.length() && i < 31; i++) {
             JSONObject d = days.optJSONObject(i);
             if (d == null) continue;
@@ -113,6 +121,34 @@ public final class Schedule {
             }
         });
         return s;
+    }
+
+    /** Последний день, который точно есть в расписании: без сети дальше виджет не видит. */
+    public LocalDate coveredUntil() {
+        if (horizon != null) return horizon;
+        LocalDate d = updatedMs > 0 ? java.time.Instant.ofEpochMilli(updatedMs).atZone(ZONE).toLocalDate() : null;
+        LocalDate last = lessons.isEmpty() ? null : lessons.get(lessons.size() - 1).date;
+        LocalDate byDate = d != null ? d.plusDays(14) : null;
+        if (byDate == null) return last;
+        return last != null && last.isAfter(byDate) ? last : byDate;
+    }
+
+    /**
+     * Чётность недели для дня d. Сервер присылает её на день обновления; через неделю она
+     * меняется — считаем сами, чтобы без сети и в соседних неделях она оставалась верной.
+     */
+    public String parityOn(LocalDate d) {
+        if (parity.isEmpty() || d == null || updatedMs <= 0) return parity;
+        boolean odd = "нечётная".equals(parity), even = "чётная".equals(parity);
+        if (!odd && !even) return parity;
+        LocalDate from = java.time.Instant.ofEpochMilli(updatedMs).atZone(ZONE).toLocalDate();
+        long weeks = java.time.temporal.ChronoUnit.WEEKS.between(monday(from), monday(d));
+        boolean flip = Math.abs(weeks) % 2 == 1;
+        return odd != flip ? "нечётная" : "чётная";
+    }
+
+    private static LocalDate monday(LocalDate d) {
+        return d.minusDays(d.getDayOfWeek().getValue() - 1);
     }
 
     private static String clip(String s, int max) {

@@ -13,4 +13,5 @@
     <color name="red">#C8341A</color>
     <color name="line">#1F15171A</color>
     <color name="widget_bg">#FFFFFF</color>
+    <color name="chip_line">#3315171A</color>
 </resources>
