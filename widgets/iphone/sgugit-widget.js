@@ -35,7 +35,7 @@ const BOT_URL = `https://t.me/${BOT}`;
 //   menu      — главное меню.
 const link = (payload) => `${BOT_URL}?start=${payload}`;
 const dayLink = (key) => link(`d${key.replace(/-/g, "")}`);
-const VERSION = 8;
+const VERSION = 9;
 
 const PARAM = String(args.widgetParameter || "").toLowerCase();
 
@@ -109,7 +109,7 @@ const CACHE = fm.joinPath(fm.documentsDirectory(), "sgugit-widget-cache.json");
 async function fetchSchedule() {
   const ask = async (url, headers) => {
     const req = new Request(url);
-    req.timeoutInterval = 12;
+    req.timeoutInterval = 10;
     // Заголовки — одним объектом: req.headers в Scriptable отдаёт копию, и правка
     // req.headers["…"] после присваивания до сервера не доходит.
     // X-Widget-Placed — виджет стоит на экране (а не запущен в приложении): бот предложит свой фон.
@@ -123,6 +123,27 @@ async function fetchSchedule() {
   return r;
 }
 
+// Без сети виджет живёт на сохранённом ответе: сервер отдаёт пары на две недели вперёд
+// (horizon), копия хранится 30 дней. При каждом обновлении виджет снова пробует сеть —
+// как только она появится, расписание обновится само.
+const KEEP_MS = 30 * 86400e3;
+const AHEAD_DAYS = 14;
+
+function readCache() {
+  if (!fm.fileExists(CACHE)) return null;
+  try {
+    const data = JSON.parse(fm.readString(CACHE));
+    if (!data || !Array.isArray(data.days)) return null;
+    const saved = new Date(data.saved_at || data.updated_at).getTime();
+    const age = Date.now() - saved;
+    // Копия из «будущего» — часы телефона переводили; такой не верим.
+    if (isNaN(saved) || age > KEEP_MS || age < -86400e3) return { stale: true, saved };
+    return { data, saved };
+  } catch (_) {
+    return null;                              // битый файл — как будто копии нет
+  }
+}
+
 async function loadData() {
   if (!TOKEN) return { data: demoData(new Date()), source: "demo" };
   try {
@@ -133,19 +154,51 @@ async function loadData() {
       return { data: json, source: "live" };
     }
     if (code === 200 && json && Array.isArray(json.days)) {
-      fm.writeString(CACHE, JSON.stringify(json));
-      return { data: json, source: "live" };
+      const saved = Date.now();
+      try { fm.writeString(CACHE, JSON.stringify(Object.assign({}, json, { saved_at: new Date(saved).toISOString() }))); } catch (_) { /* нет места — покажем и так */ }
+      return { data: json, source: "live", saved };
     }
     throw new Error(`HTTP ${code}`);
   } catch (e) {
-    if (fm.fileExists(CACHE)) {
-      try {
-        const data = JSON.parse(fm.readString(CACHE));
-        if (Date.now() - new Date(data.updated_at).getTime() < 7 * 86400e3) return { data, source: "cache" };
-      } catch (_) { /* битый кеш */ }
+    const c = readCache();
+    if (c && c.data) return { data: c.data, source: "cache", saved: c.saved };
+    const text = "Нет связи с сервером бота. Как только интернет появится, виджет обновится сам.";
+    if (c && c.stale && !isNaN(c.saved)) {
+      return { data: { message: { title: "Расписание устарело", text: `Нет связи с сервером бота с ${dayMonth(new Date(c.saved))}. Подключитесь к интернету — виджет обновится сам.` } }, source: "error" };
     }
-    return { data: { message: { title: "Расписание не загрузилось", text: "Нет связи с ботом. Виджет попробует снова сам, ничего делать не нужно." } }, source: "error" };
+    return { data: { message: { title: "Расписание не загрузилось", text } }, source: "error" };
   }
+}
+
+const dayMonth = (d) => `${d.getDate()} ${MON[d.getMonth()]}`;
+
+// Последний день, который точно есть в сохранённом расписании: дальше без сети виджет не видит.
+function coveredUntil(data, saved) {
+  if (typeof data.horizon === "string" && /^\d{4}-\d{2}-\d{2}$/.test(data.horizon)) return data.horizon;
+  const from = new Date(saved || data.updated_at);
+  let until = isNaN(from) ? "" : ymd(addDays(from, AHEAD_DAYS));
+  for (const d of data.days || []) if (typeof d.date === "string" && d.date > until) until = d.date;
+  return until;
+}
+
+// «в ближайшие две недели»; без сети — до какого дня расписание сохранено.
+function horizonText(data, source, saved, now) {
+  if (source !== "cache") return "в ближайшие две недели";
+  const until = coveredUntil(data, saved);
+  if (!until || until >= ymd(addDays(now, AHEAD_DAYS - 1))) return "в ближайшие две недели";
+  return `до ${dayMonth(keyDate(until))}`;
+}
+
+// Чётность недели сервер называет на день ответа. Каждый понедельник она меняется —
+// считаем сами, чтобы без сети и на следующей неделе подпись оставалась верной.
+function parityOn(data, key) {
+  const p = data.parity || "";
+  const odd = p === "нечётная", even = p === "чётная";
+  const from = new Date(data.updated_at);
+  if ((!odd && !even) || !key || isNaN(from)) return p;
+  const monday = (d) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+  const weeks = Math.round((monday(keyDate(key)) - monday(from)) / (7 * 86400e3));
+  return (Math.abs(weeks) % 2 === 1) !== odd ? "нечётная" : "чётная";
 }
 
 function buildModel(data, now) {
@@ -494,9 +547,10 @@ const stateColor = (m) => (m.state === "now" ? C.accent : m.state === "later" ? 
 const whenText = (m) => (m.state === "now" ? `до ${m.hero.end}` : `в ${m.hero.start}`);
 const changedL = (l) => l.status === "changed" || l.status === "added";
 
-// Предупреждение вместо подписи бота: сейчас одно — «нет сети» (показано сохранённое расписание).
+// Пометка вместо подписи бота: «без сети» — показано сохранённое расписание. Оно верное
+// (пары, время, чётность виджет считает сам), поэтому пометка спокойная, серая.
 function status(data, source) {
-  return source === "cache" ? ["нет сети", C.red] : [null];
+  return source === "cache" ? ["без сети", C.ink3] : [null];
 }
 
 // ── Подпись бота: аватарка и @имя, серым и мелко ────────────
@@ -522,7 +576,7 @@ function brand(parent, avatarOnly) {
   if (!avatarOnly) T(r, `@${BOT}`, F.m(10.5), C.ink3, 1).minimumScaleFactor = 0.85;
   return r;
 }
-// Угол виджета: «нет сети», если расписание старое, иначе подпись бота.
+// Угол виджета: «без сети», если показано сохранённое расписание, иначе подпись бота.
 function corner(parent, data, source, avatarOnly) {
   const [st, sc] = status(data, source);
   if (st) return T(parent, st, F.m(10.5), sc, 1);
@@ -577,7 +631,7 @@ function heroBlock(parent, m, o) {
 function small(w, m, data, source) {
   w.setPadding(14, 14, 14, 14);
   if (!m.hero) return emptyView(w, m, data, source, true);
-  // Маленький виджет тесный: в углу только аватарка бота (или «нет сети»).
+  // Маленький виджет тесный: в углу только аватарка бота (или «без сети»).
   heroBlock(w, m, { label: 12.5, room: 36, subject: 14.5, lines: 3, meta: 11.5, narrow: true, data, source });
 }
 
@@ -642,7 +696,8 @@ function large(w, m, data, source) {
   top.addSpacer();
   if (st) T(top, st, F.m(10.5), sc, 1);
   // Подпись бота — справа во второй строке: дата в первой остаётся во всю ширину.
-  const meta = [data.group, data.parity ? `${data.parity} неделя` : ""].filter(Boolean).join(", ");
+  const parity = parityOn(data, m.hero ? m.day : m.today);
+  const meta = [data.group, parity ? `${parity} неделя` : ""].filter(Boolean).join(", ");
   const second = H(w, 8);
   second.centerAlignContent();
   if (meta) T(second, meta, F.m(12), C.ink2, 1).minimumScaleFactor = 0.85;
@@ -652,7 +707,7 @@ function large(w, m, data, source) {
   if (!m.hero) {
     w.addSpacer();
     line(w, "Пар нет", F.b(24), C.ink);
-    line(w, "В ближайшую неделю занятий не найдено", F.m(13), C.ink2, 2);
+    line(w, `${cap(m.horizon)} занятий не найдено`, F.m(13), C.ink2, 2);
     w.addSpacer();
     return;
   }
@@ -701,7 +756,7 @@ function emptyView(w, m, data, source, isSmall) {
   w.setPadding(14, 14, 14, 14);
   w.addSpacer();
   line(w, "Пар нет", F.b(isSmall ? 22 : 24), C.ink);
-  line(w, "в ближайшую неделю", F.m(12.5), C.ink2);
+  line(w, m.horizon, F.m(12.5), C.ink2);
   w.addSpacer();
   const foot = H(w);
   if (isSmall) foot.addSpacer();
@@ -768,8 +823,19 @@ function accessoryCircular(w, m) {
 // ── Сборка ──────────────────────────────────────────────────
 async function makeWidget(family) {
   family = family || "small";
-  const { data, source } = await loadData();
+  let { data, source, saved } = await loadData();
   const now = new Date();
+  // Сохранённые дни кончились: дальше без сети виджет не видит — честно говорим об этом,
+  // а не рисуем «пар нет».
+  if (source === "cache" && !data.message) {
+    const until = coveredUntil(data, saved);
+    if (until && ymd(now) > until) {
+      data = { message: { title: "Расписание устарело", text: `Нет связи с сервером бота с ${dayMonth(new Date(saved))}. Подключитесь к интернету — виджет обновится сам.` } };
+    }
+  }
+  // Без сети просим iOS заглянуть пораньше: как только интернет появится, виджет обновится.
+  const offline = source === "cache" || source === "error";
+  const soon = (d) => (offline ? new Date(Math.min(d.getTime(), now.getTime() + 15 * 60e3)) : d);
   const w = new ListWidget();
   w.url = link("dn");
   const lock = family.startsWith("accessory");
@@ -791,10 +857,11 @@ async function makeWidget(family) {
     if (lock) T(w, data.message.title || "Откройте бота", F.s(12), WH(), 2);
     else messageView(w, data.message, family === "small");
     w.url = link("menu");
-    w.refreshAfterDate = new Date(now.getTime() + 30 * 60e3);
+    w.refreshAfterDate = soon(new Date(now.getTime() + 30 * 60e3));
     return w;
   }
   const m = buildModel(data, now);
+  m.horizon = horizonText(data, source, saved, now);
   // Весь виджет (и маленький, и экран блокировки) открывает показанный день.
   if (m.hero) w.url = dayLink(m.day);
   switch (family) {
@@ -805,7 +872,7 @@ async function makeWidget(family) {
     case "medium": medium(w, m, data, source); break;
     default: small(w, m, data, source);
   }
-  w.refreshAfterDate = refreshDate(m);
+  w.refreshAfterDate = soon(refreshDate(m));
   return w;
 }
 
