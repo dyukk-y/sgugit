@@ -35,7 +35,7 @@ const BOT_URL = `https://t.me/${BOT}`;
 //   menu      — главное меню.
 const link = (payload) => `${BOT_URL}?start=${payload}`;
 const dayLink = (key) => link(`d${key.replace(/-/g, "")}`);
-const VERSION = 7;
+const VERSION = 8;
 
 const PARAM = String(args.widgetParameter || "").toLowerCase();
 
@@ -110,9 +110,11 @@ async function fetchSchedule() {
   const ask = async (url, headers) => {
     const req = new Request(url);
     req.timeoutInterval = 12;
-    req.headers = Object.assign({ Accept: "application/json", "X-Widget-Version": String(VERSION) }, headers);
-    // Виджет стоит на экране (а не запущен в приложении): после этого бот предложит свой фон.
-    if (config.runsInWidget) req.headers["X-Widget-Placed"] = "1";
+    // Заголовки — одним объектом: req.headers в Scriptable отдаёт копию, и правка
+    // req.headers["…"] после присваивания до сервера не доходит.
+    // X-Widget-Placed — виджет стоит на экране (а не запущен в приложении): бот предложит свой фон.
+    const placed = config.runsInWidget ? { "X-Widget-Placed": "1" } : {};
+    req.headers = Object.assign({ Accept: "application/json", "X-Widget-Version": String(VERSION) }, placed, headers);
     const json = await req.loadJSON();
     return { json, code: req.response ? req.response.statusCode : 0 };
   };
