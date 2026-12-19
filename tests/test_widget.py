@@ -186,6 +186,82 @@ class AndroidInstructionTests(unittest.TestCase):
         self.assertLessEqual(len(widget.android_code("a" * 16, "https://" + "x" * 150 + ".example.com")), 256)
 
 
+class WidgetLookTests(unittest.TestCase):
+    """Оформление: шаги — карточками Rich Messages, обычный HTML — запасной вид."""
+
+    def test_instructions_are_rich_cards(self):
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            for cb, steps in (("me:wg:ios", 5), ("me:wg:and", 4)):
+                scr = (await do(s, 100, callback=cb)).screen
+                self.assertTrue(scr.rich)
+                self.assertEqual(scr.rich_html.count("<details open>"), steps, cb)
+                self.assertEqual(scr.rich_html.count("</details>"), steps, cb)
+                self.assertIn("<blockquote>Готово ✨", scr.rich_html)
+                self.assertIn("<footer><i>🔒 Код личный", scr.rich_html)
+                self.assertTrue(scr.rich_html.startswith("<p><b>"))
+                # Ключ не светится ни в одном из видов экрана.
+                token = await s.repo.widget_token(100)
+                self.assertNotIn(token, scr.rich_html + scr.text)
+            choice = (await do(s, 100, callback="me:wg")).screen
+            self.assertIn("<blockquote>Какой у вас телефон?</blockquote>", choice.rich_html)
+            await s.db.close()
+        run(go())
+
+    def test_rich_html_reaches_telegram(self):
+        from app.bot import tg
+        from app.bot.core import Screen
+        own = Screen("<b>Заголовок</b>\nтекст", rich_html="<p>своя разметка</p>")
+        self.assertEqual(tg._rich_html(own, own.text), "<p>своя разметка</p>")
+        plain = Screen("<b>Заголовок</b>\nтекст")
+        self.assertIn("<p><b>Заголовок</b></p>", tg._rich_html(plain, plain.text))
+
+    def test_buttons(self):
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            for cb in ("me:wg:ios", "me:wg:and"):
+                kb = (await do(s, 100, callback=cb)).screen.kb
+                labels = [b.text for row in kb for b in row]
+                self.assertEqual(labels[0], "👀 Как выглядит виджет")
+                self.assertIn("📋 Скопировать код", labels)
+                self.assertIn("📄 Код текстом", labels)
+                self.assertIn("🔄 Новый код", labels)
+                for row in kb:                                   # не больше двух кнопок в ряд: читается на любом телефоне
+                    self.assertLessEqual(len(row), 2)
+                    for b in row:
+                        self.assertLessEqual(len(b.text), 40, b.text)
+                copy = next(b for row in kb for b in row if b.copy)
+                self.assertEqual(copy.style, "primary")
+            kb = (await do(s, 100, callback="me:wg:and")).screen.kb
+            apk = next(b for row in kb for b in row if b.data == "me:wg:apk")
+            self.assertRegex(apk.text, r"^⬇️ Скачать приложение · \d+ КБ$")
+            await s.db.close()
+        run(go())
+
+    def test_code_text_is_plain_message(self):
+        # Код в обычном сообщении: Telegram копирует <code> одним нажатием.
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            for cb in ("me:wg:txt", "me:wg:txt:and"):
+                self.assertFalse((await do(s, 100, callback=cb)).screen.rich, cb)
+            await s.db.close()
+        run(go())
+
+    def test_apk_version_matches_app(self):
+        src = (widget.ANDROID_DIR / "src/com/sgugitbot/widget/BuildInfo.java").read_text(encoding="utf-8")
+        self.assertIn(f"VERSION_CODE = {widget.ANDROID_VERSION};", src)
+        self.assertIn(f'VERSION_NAME = "{widget.ANDROID_VERSION_NAME}";', src)
+
+    def test_apk_size_label(self):
+        self.assertRegex(widget.apk_size(), r"^\d+ КБ$")
+        orig = widget.APK_PATH
+        widget.APK_PATH = orig.with_name("нет-такого.apk")
+        try:
+            self.assertEqual(widget.apk_size(), "")
+        finally:
+            widget.APK_PATH = orig
+
+
 class IphoneInstructionTests(unittest.TestCase):
     def test_instruction_has_store_copy_and_personal_code(self):
         async def go():
@@ -351,6 +427,82 @@ class WidgetServerTests(unittest.TestCase):
             await c.close(); await s.db.close()
         run(go())
 
+    def test_key_in_header(self):
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            token = await s.repo.widget_token(100)
+            c = await self.client(s)
+            r = await c.get("/w/s", headers={widget.KEY_HEADER: token})
+            self.assertEqual(r.status, 200)
+            data = await r.json()
+            self.assertEqual(data["group"], "ИС-11")
+            self.assertEqual(data["apps"], {"android": widget.ANDROID_VERSION})
+            self.assertEqual(r.headers["Cache-Control"], "no-store")
+            self.assertEqual(r.headers["X-Content-Type-Options"], "nosniff")
+            # Чужой или сброшенный ключ в заголовке — сообщение, как и в адресе.
+            data = await (await c.get("/w/s", headers={widget.KEY_HEADER: "A" * 16})).json()
+            self.assertIn("message", data)
+            await c.close(); await s.db.close()
+        run(go())
+
+    def test_missing_header_does_not_wipe_widget(self):
+        # Прокси срезал заголовок: ответ без message (иначе виджет стёр бы расписание) —
+        # клиенты по коду no_key повторяют запрос с ключом в адресе.
+        async def go():
+            s = await Sim().setup()
+            c = await self.client(s)
+            r = await c.get("/w/s")
+            self.assertEqual(r.status, 400)
+            data = await r.json()
+            self.assertEqual(data, {"error": "no_key"})
+            await c.close(); await s.db.close()
+        run(go())
+
+    def test_guessing_keys_is_cut_off(self):
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            token = await s.repo.widget_token(100)
+            c = await self.client(s)
+            ip = {"X-Forwarded-For": "203.0.113.7"}
+            for i in range(widget_server.MISS_PER_IP):
+                r = await c.get(f"/w/guess{i:011d}xx", headers=ip)
+                self.assertEqual(r.status, 200)
+            r = await c.get(f"/w/{token}", headers=ip)       # дальше с этого адреса — только 429, даже верный ключ
+            self.assertEqual(r.status, 429)
+            self.assertNotIn("message", await r.json())        # и виджет не сотрёт расписание
+            r = await c.get(f"/w/{token}", headers={"X-Forwarded-For": "198.51.100.1"})
+            self.assertEqual(r.status, 200)                    # соседей по сети это не задевает
+            await c.close(); await s.db.close()
+        run(go())
+
+    def test_one_campus_ip_serves_many_students(self):
+        # Общежитие: сотни телефонов за одним адресом. Лимит по адресу не должен их душить.
+        async def go():
+            s = await Sim().setup()
+            uids = list(range(200, 260))
+            for uid in uids:
+                await s.register(uid, fio=f"Студентов Иван {uid}")
+            tokens = [await s.repo.widget_token(uid) for uid in uids]
+            c = await self.client(s)
+            nat = {"X-Forwarded-For": "192.0.2.10"}
+            for token in tokens:
+                r = await c.get("/w/s", headers={**nat, widget.KEY_HEADER: token})
+                self.assertEqual(r.status, 200)
+            await c.close(); await s.db.close()
+        run(go())
+
+    def test_one_key_is_limited(self):
+        async def go():
+            s = await Sim().setup(); await s.register(100)
+            token = await s.repo.widget_token(100)
+            c = await self.client(s)
+            codes = [(await c.get("/w/s", headers={widget.KEY_HEADER: token})).status
+                     for _ in range(widget_server.RATE_PER_KEY + 1)]
+            self.assertEqual(codes[:-1], [200] * widget_server.RATE_PER_KEY)
+            self.assertEqual(codes[-1], 429)
+            await c.close(); await s.db.close()
+        run(go())
+
     def test_rate_limit(self):
         limit = widget_server.RateLimit(limit=2, window=60)
         self.assertTrue(limit.allow("ip", 0))
@@ -358,6 +510,7 @@ class WidgetServerTests(unittest.TestCase):
         self.assertFalse(limit.allow("ip", 2))
         self.assertTrue(limit.allow("other", 2))
         self.assertTrue(limit.allow("ip", 61))
+        self.assertFalse(limit.blocked("other", 62))
 
 
 async def tap(s, uid, payload, now):

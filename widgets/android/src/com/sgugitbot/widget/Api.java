@@ -28,8 +28,26 @@ final class Api {
     private Api() {
     }
 
+    /**
+     * Ключ уходит в заголовке X-Widget-Key, а не в адресе: адреса оседают в журналах прокси.
+     * Если заголовок по дороге срезали (сервер ответил 400 no_key), повторяем прежним способом.
+     */
     static Reply fetch(String base, String token) throws IOException {
-        URL url = new URL(base + "/w/" + token);
+        try {
+            return get(base + "/w/s", token);
+        } catch (NoKeyException e) {
+            return get(base + "/w/" + token, null);
+        }
+    }
+
+    private static final class NoKeyException extends IOException {
+        NoKeyException() {
+            super("сервер не получил ключ");
+        }
+    }
+
+    private static Reply get(String address, String headerKey) throws IOException {
+        URL url = new URL(address);
         if (!"https".equals(url.getProtocol())) throw new IOException("только https");
         HttpsURLConnection c = (HttpsURLConnection) url.openConnection();
         try {
@@ -39,7 +57,12 @@ final class Api {
             c.setUseCaches(false);
             c.setRequestProperty("Accept", "application/json");
             c.setRequestProperty("X-Widget-Client", "android/" + VERSION);
+            if (headerKey != null) c.setRequestProperty("X-Widget-Key", headerKey);
             int code = c.getResponseCode();
+            if (code == 400 && headerKey != null) {
+                String err = readQuietly(c.getErrorStream());
+                if (err.contains("no_key")) throw new NoKeyException();
+            }
             if (code != HttpURLConnection.HTTP_OK) throw new IOException("HTTP " + code);
             String body = read(c.getInputStream());
             Schedule s;
@@ -51,6 +74,15 @@ final class Api {
             return new Reply(body, s);
         } finally {
             c.disconnect();
+        }
+    }
+
+    private static String readQuietly(InputStream in) {
+        if (in == null) return "";
+        try {
+            return read(in);
+        } catch (IOException e) {
+            return "";
         }
     }
 

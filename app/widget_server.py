@@ -1,10 +1,16 @@
-"""Внутренний HTTP-сервер виджета iPhone.
+"""Внутренний HTTP-сервер виджетов iPhone и Android.
 
 Слушает только 127.0.0.1: снаружи его не видно. Публичный адрес — у Mini App
 (Node.js, miniapp/server/index.js): запросы /w/… он пересылает сюда.
 
-GET /w/w.js     — сам виджет (app/services/widget.app_script);
-GET /w/<ключ>   — расписание человека в JSON (app/services/widget.payload).
+GET /w/w.js     — сам виджет iPhone (app/services/widget.app_script);
+GET /w/s        — расписание человека в JSON, ключ в заголовке X-Widget-Key;
+GET /w/<ключ>   — то же для виджетов, которые передают ключ в адресе (прежний способ).
+
+Защита: ключ — 96 случайных бит, подобрать его нельзя, а попытки ещё и ограничены:
+с одного адреса не больше MISS_PER_IP неверных ключей за 10 минут. Остальные лимиты
+рассчитаны на общежития и Wi-Fi кампуса, где сотни телефонов выходят с одного IP:
+по адресу — с большим запасом, по ключу — строго (виджет ходит раз в 15–60 минут).
 """
 from __future__ import annotations
 
@@ -24,7 +30,10 @@ log = logging.getLogger("app.widget")
 
 TOUCH_EVERY = 3600       # «последний раз виджет заходил» обновляем не чаще раза в час
 RATE_WINDOW = 60
-RATE_PER_IP = 60         # запросов в минуту с одного адреса: виджет ходит раз в 15–60 минут
+RATE_PER_IP = 600        # запросов в минуту с одного адреса (общежитие, Wi-Fi кампуса)
+RATE_PER_KEY = 20        # запросов в минуту с одним ключом: виджет ходит раз в 15–60 минут
+MISS_WINDOW = 600
+MISS_PER_IP = 30         # неверных ключей с одного адреса за 10 минут — дальше только 429
 
 
 class RateLimit:
@@ -43,17 +52,21 @@ class RateLimit:
         self.hits[key] = recent
         return True
 
+    def blocked(self, key: str, now: float) -> bool:
+        """Лимит уже исчерпан (без новой отметки) — для счёта неудачных попыток."""
+        return len([t for t in self.hits.get(key, []) if now - t < self.window]) >= self.limit
+
 
 def _json(data: dict, status: int = 200) -> web.Response:
     return web.Response(status=status, text=json.dumps(data, ensure_ascii=False),
                         content_type="application/json", charset="utf-8",
-                        headers={"Cache-Control": "no-store"})
+                        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
 def build_app(repo: Repo, base_url: str, *, ensure_schedule: Callable[[int], Awaitable[None]] | None = None,
               now: Callable[[], object] | None = None) -> web.Application:
     """ensure_schedule(group_id) подтягивает расписание группы, если его ещё не скачивали."""
-    limits = RateLimit()
+    by_ip, by_key, misses = RateLimit(), RateLimit(RATE_PER_KEY), RateLimit(MISS_PER_IP, MISS_WINDOW)
     clock = now or tu.now_local
     loading: set[asyncio.Task] = set()
 
@@ -74,18 +87,19 @@ def build_app(repo: Repo, base_url: str, *, ensure_schedule: Callable[[int], Awa
         return web.Response(text=widget.app_script(base_url), content_type="text/javascript", charset="utf-8",
                             headers={"Cache-Control": "no-cache"})
 
-    async def schedule(request: web.Request) -> web.Response:
-        ip = request.headers.get("X-Forwarded-For", "").split(",")[0].strip() or (request.remote or "")
-        if not limits.allow(ip, time.monotonic()):
+    async def answer(request: web.Request, token: str) -> web.Response:
+        ip = request.headers.get("X-Forwarded-For", "").split(",")[-1].strip() or (request.remote or "")
+        moment = time.monotonic()
+        if misses.blocked(ip, moment) or not by_ip.allow(ip, moment):
             return _json({"error": "rate_limited"}, 429)
-        token = request.match_info["token"]
-        if not widget.TOKEN_RE.fullmatch(token):
-            return _json(widget.REVOKED)
         try:
-            owner = await repo.widget_owner(token)
+            owner = await repo.widget_owner(token) if widget.TOKEN_RE.fullmatch(token) else None
             if owner is None:
+                misses.allow(ip, moment)
                 return _json(widget.REVOKED)
             uid = int(owner["user_id"])
+            if not by_key.allow(str(uid), moment):
+                return _json({"error": "rate_limited"}, 429)
             if tu.now_ts() - int(owner.get("last_used_at") or 0) >= TOUCH_EVERY:
                 await repo.widget_touch(uid)
             if ensure_schedule is not None:
@@ -97,9 +111,21 @@ def build_app(repo: Repo, base_url: str, *, ensure_schedule: Callable[[int], Awa
             log.exception("Виджет: ошибка при сборке расписания")
             return _json({"error": "internal"}, 503)
 
+    async def by_header(request: web.Request) -> web.Response:
+        token = request.headers.get(widget.KEY_HEADER, "").strip()
+        if not token:
+            # Заголовок срезал какой-то прокси: без поля message виджет не сотрёт расписание
+            # и повторит запрос прежним способом — с ключом в адресе.
+            return _json({"error": "no_key"}, 400)
+        return await answer(request, token)
+
+    async def by_path(request: web.Request) -> web.Response:
+        return await answer(request, request.match_info["token"])
+
     app = web.Application()
     app.router.add_get(widget.SCRIPT_URL, script)
-    app.router.add_get("/w/{token}", schedule)
+    app.router.add_get("/w/s", by_header)
+    app.router.add_get("/w/{token}", by_path)
     return app
 
 
@@ -113,5 +139,5 @@ async def start(repo: Repo, base_url: str, port: int, *,
         log.error("Виджет не запущен: порт %s занят (%s)", port, e)
         await runner.cleanup()
         return None
-    log.info("Виджет iPhone: внутренний порт %s, адрес %s/w/", port, base_url)
+    log.info("Виджеты: внутренний порт %s, адрес %s/w/", port, base_url)
     return runner

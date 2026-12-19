@@ -16,7 +16,7 @@ public class ScheduleTest {
     }
 
     static final String PAYLOAD = "{\"v\":1,\"group\":\"ПГ-21\",\"subgroup\":null,\"parity\":\"нечётная\","
-            + "\"updated_at\":\"2026-12-18T09:00:00+07:00\",\"hw_pending\":3,\"days\":[{\"date\":\"2026-12-18\",\"lessons\":["
+            + "\"updated_at\":\"2026-12-18T09:00:00+07:00\",\"hw_pending\":3,\"apps\":{\"android\":7},\"days\":[{\"date\":\"2026-12-18\",\"lessons\":["
             + lesson(2, "10:15", "11:50", "Картография", "ok") + ","
             + lesson(1, "08:30", "10:05", "Геодезия", "cancelled") + "]}]}";
 
@@ -25,11 +25,18 @@ public class ScheduleTest {
         Schedule s = Schedule.parse(PAYLOAD);
         assertEquals("ПГ-21", s.group);
         assertEquals(3, s.hwPending);
+        assertEquals(7, s.androidVersion);
         assertEquals(2, s.lessons.size());
         assertEquals("Геодезия", s.lessons.get(0).subject); // отсортировано по времени
         assertTrue(s.lessons.get(0).cancelled());
         assertEquals("301", s.lessons.get(0).room);
         assertEquals(Preview.at("2026-12-18T10:15"), s.lessons.get(1).startMs);
+    }
+
+    @Test
+    public void oldServerWithoutAppsField() throws Exception {
+        assertEquals(0, Schedule.parse(PAYLOAD.replace("\"apps\":{\"android\":7},", "")).androidVersion);
+        assertEquals(0, Schedule.parse(PAYLOAD.replace("{\"android\":7}", "\"мусор\"")).androidVersion);
     }
 
     @Test

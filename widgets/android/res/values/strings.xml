@@ -37,4 +37,8 @@
     <string name="pin_unsupported">Этот лаунчер не умеет добавлять виджеты из приложения. Добавьте вручную: удерживайте палец на рабочем столе → «Виджеты».</string>
     <string name="no_telegram">Не нашлось приложения для ссылок t.me — установите Telegram.</string>
     <string name="version">Версия %1$s</string>
+    <string name="update_title">Вышла новая версия приложения</string>
+    <string name="update_text">Скачайте её в боте и установите поверх этой — подключение и виджеты сохранятся.</string>
+    <string name="update_open">Скачать в боте</string>
+    <string name="confirm_replace">Сейчас виджет берёт расписание с %1$s, а новый код — с другого сервера: %2$s. Подключайте, только если код скопирован из @SgugitScheduleBot.</string>
 </resources>

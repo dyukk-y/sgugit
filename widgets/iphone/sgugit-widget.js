@@ -35,7 +35,7 @@ const BOT_URL = `https://t.me/${BOT}`;
 //   menu      — главное меню.
 const link = (payload) => `${BOT_URL}?start=${payload}`;
 const dayLink = (key) => link(`d${key.replace(/-/g, "")}`);
-const VERSION = 3;
+const VERSION = 4;
 
 const PARAM = String(args.widgetParameter || "").toLowerCase();
 
@@ -116,16 +116,27 @@ const roomOf = (l) => (l.room || "").trim();
 const fm = FileManager.local();
 const CACHE = fm.joinPath(fm.documentsDirectory(), "sgugit-widget-cache.json");
 
+// Ключ уходит в заголовке X-Widget-Key, а не в адресе: адреса оседают в журналах прокси.
+// Если какой-то прокси заголовок срежет (сервер ответит no_key), повторяем прежним способом.
+async function fetchSchedule() {
+  const ask = async (url, headers) => {
+    const req = new Request(url);
+    req.timeoutInterval = 12;
+    req.headers = Object.assign({ Accept: "application/json", "X-Widget-Version": String(VERSION) }, headers);
+    const json = await req.loadJSON();
+    return { json, code: req.response ? req.response.statusCode : 0 };
+  };
+  let r = await ask(API + "s", { "X-Widget-Key": TOKEN });
+  if (r.code === 400 && r.json && r.json.error === "no_key") r = await ask(API + encodeURIComponent(TOKEN), {});
+  return r;
+}
+
 async function loadData() {
   if (!TOKEN) return { data: demoData(new Date()), source: "demo" };
   try {
-    const req = new Request(API + encodeURIComponent(TOKEN));
-    req.timeoutInterval = 12;
-    req.headers = { Accept: "application/json", "X-Widget-Version": String(VERSION) };
-    const json = await req.loadJSON();
-    const code = req.response ? req.response.statusCode : 0;
-    if (json && json.message) {
-      // Ключ отозван или бот заблокирован — старое расписание не показываем.
+    const { json, code } = await fetchSchedule();
+    if (code === 200 && json && json.message && typeof json.message.title === "string") {
+      // Ключ отозван, бот остановлен или нет группы — старое расписание не показываем.
       if (fm.fileExists(CACHE)) fm.remove(CACHE);
       return { data: json, source: "live" };
     }

@@ -81,6 +81,28 @@
                 android:text="@string/lead"
                 android:textSize="16sp" />
 
+            <!-- Вышла новая версия: сервер бота сообщает её номер вместе с расписанием -->
+            <LinearLayout
+                android:id="@+id/update"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:background="@drawable/card"
+                android:orientation="vertical"
+                android:padding="16dp"
+                android:visibility="gone">
+                <TextView
+                    style="@style/StepTitle"
+                    android:textSize="16sp"
+                    android:text="@string/update_title" />
+                <TextView
+                    style="@style/Body"
+                    android:textSize="14sp"
+                    android:text="@string/update_text" />
+                <Button android:id="@+id/update_open" style="@style/Btn.Primary" android:layout_height="46dp"
+                    android:text="@string/update_open" />
+            </LinearLayout>
+
             <!-- Предпросмотр: настоящий рендер виджета -->
             <ImageView
                 android:id="@+id/preview"

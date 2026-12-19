@@ -33,6 +33,11 @@ ANDROID_DIR = WIDGET_DIR.parent / "android"
 APK_PATH = ANDROID_DIR / "sgugit-widget.apk"
 APK_NAME = "SgugitScheduleBot-widget.apk"
 ANDROID_PREVIEW_PATH = ANDROID_DIR / "preview.jpg"
+# Версия APK (как в widgets/android/.../BuildInfo.java — тест следит, чтобы совпадали).
+# Уходит в ответ виджету: приложение само предложит обновиться, если его версия старше.
+ANDROID_VERSION = 2
+ANDROID_VERSION_NAME = "1.1"
+KEY_HEADER = "X-Widget-Key"   # ключ в заголовке, а не в адресе: адреса оседают в журналах прокси
 TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{16,64}")
 DAYS_AHEAD = 14          # две недели: хватает, чтобы после выходных и праздников показать следующий учебный день
 SCRIPT_URL = "/w/w.js"   # сам виджет; /w/<ключ> — расписание
@@ -65,6 +70,15 @@ def loader_code(token: str, base_url: str) -> str:
 def android_code(token: str, base_url: str) -> str:
     """Код подключения для приложения на Android (тот же формат разбирает Pairing.java)."""
     return f"sgugitbot://link?u={quote(base_url, safe='')}&k={token}"
+
+
+def apk_size() -> str:
+    """Размер файла приложения для кнопки: «212 КБ»; пусто, если файла нет."""
+    try:
+        size = APK_PATH.stat().st_size
+    except OSError:
+        return ""
+    return f"{size / 1048576:.1f} МБ".replace(".", ",") if size >= 1048576 else f"{max(1, round(size / 1024))} КБ"
 
 
 def apk() -> tuple[bytes, str] | None:
@@ -144,5 +158,6 @@ async def payload(repo: Repo, uid: int, now: datetime) -> dict:
         "parity": tu.week_parity(today, anchor),
         "updated_at": now.astimezone(tu.tz()).isoformat(),
         "hw_pending": hw["active"],
+        "apps": {"android": ANDROID_VERSION},
         "days": [{"date": day, "lessons": lessons} for day, lessons in sorted(days.items())],
     }

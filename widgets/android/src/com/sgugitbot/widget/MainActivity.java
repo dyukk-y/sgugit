@@ -77,6 +77,12 @@ public final class MainActivity extends Activity {
                 openUrl("https://t.me/" + WidgetRenderer.BOT + "?start=wa");
             }
         });
+        findViewById(R.id.update_open).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openUrl("https://t.me/" + WidgetRenderer.BOT + "?start=wa");
+            }
+        });
         findViewById(R.id.paste).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -144,6 +150,9 @@ public final class MainActivity extends Activity {
         boolean linked = store.linked();
         findViewById(R.id.setup).setVisibility(linked ? View.GONE : View.VISIBLE);
         findViewById(R.id.linked).setVisibility(linked ? View.VISIBLE : View.GONE);
+        Schedule cached = linked ? store.cached(System.currentTimeMillis()) : null;
+        boolean outdated = cached != null && cached.androidVersion > BuildInfo.VERSION_CODE;
+        findViewById(R.id.update).setVisibility(outdated ? View.VISIBLE : View.GONE);
         if (linked) {
             ((TextView) findViewById(R.id.status)).setText(statusText());
         } else {
@@ -296,7 +305,9 @@ public final class MainActivity extends Activity {
         }
         new AlertDialog.Builder(this)
                 .setTitle(R.string.confirm_title)
-                .setMessage(getString(R.string.confirm_text, p.host()))
+                .setMessage(store.linked() && !p.base.equals(store.base())
+                        ? getString(R.string.confirm_replace, host(store.base()), p.host())
+                        : getString(R.string.confirm_text, p.host()))
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(R.string.confirm_yes, new DialogInterface.OnClickListener() {
                     @Override

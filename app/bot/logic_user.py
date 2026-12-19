@@ -9,7 +9,7 @@ from app import timeutil as tu
 from app.bot import logic_schedule as ls, logic_teacher
 from app.bot.core import Btn, Ctx, Kb, Out, Screen, danger_btn, home_btn, label_btn, month_row, nav
 from app.db.repo import canonical_group_name, norm_group
-from app.services import format as fm, widget
+from app.services import format as fm
 from app.services.fio import validate_fio
 
 _FIO_TRIES: dict[int, list] = {}   # uid -> [попытки, заблокирован_до]
@@ -349,168 +349,6 @@ async def more_menu(ctx: Ctx) -> Screen:
         kb.append([Btn("⚠️ Удалить мои данные", "me:forget")])
     kb.append([home_btn()])
     return Screen("<b>⚙️ Настройки</b>\nУведомления, профиль, группа и помощь — всё в одном месте.", kb)
-
-
-# ---------------- виджет на телефон ----------------
-WIDGET_CHOICE_TEXT = (
-    "<b>📱 Виджет на телефон</b>\n"
-    "Расписание прямо на экране телефона: какая пара идёт, что будет дальше и в какой аудитории. "
-    "Виджет обновляется сам — открывать бота не нужно, а нажатие на него открывает расписание дня.\n\n"
-    "Какой у вас телефон?")
-
-WIDGET_IOS_TEXT = (
-    "<b>🍏 Виджет для iPhone</b>\n"
-    "Займёт пару минут. Понадобится бесплатное приложение <b>Scriptable</b> — через него iPhone показывает виджет.\n\n"
-    "<b>1. Установите Scriptable</b> — кнопка «⬇️ Установить Scriptable» ниже.\n\n"
-    "<b>2. Скопируйте код</b> — кнопка «📋 Скопировать код».\n\n"
-    "<b>3. Вставьте код в Scriptable.</b> Откройте приложение, нажмите <b>+</b> в правом верхнем углу, "
-    "коснитесь пустого экрана и выберите «Вставить». Затем нажмите <b>▶︎</b> внизу справа — "
-    "появится «✅ Виджет готов».\n\n"
-    "<b>4. Добавьте виджет.</b> На экране «Домой» удерживайте палец на свободном месте → "
-    "«Изменить» → «Добавить виджет» → <b>Scriptable</b> → выберите размер → «Добавить виджет».\n\n"
-    "<b>5. Выберите скрипт.</b> Удерживайте палец на новом виджете → «Изменить виджет» → "
-    "в строке <b>Script</b> выберите скрипт из шага 3 (обычно он называется Untitled Script).\n\n"
-    "Готово ✨ Так же виджет ставится на экран блокировки.\n\n"
-    "🔒 <i>Код личный: по нему виджет узнаёт вас, поэтому не пересылайте его. "
-    "Если код попал к другому человеку, нажмите «🔄 Новый код» — старый перестанет работать.</i>")
-
-
-WIDGET_ANDROID_TEXT = (
-    "<b>🤖 Виджет для Android</b>\n"
-    "Займёт пару минут. Виджет ставится как небольшое приложение «Расписание СГУГиТ»: без рекламы, "
-    "из разрешений — только интернет, чтобы забирать ваше расписание у бота.\n\n"
-    "<b>1. Скачайте приложение</b> — кнопка «⬇️ Скачать приложение» ниже: бот пришлёт файл.\n\n"
-    "<b>2. Установите его.</b> Нажмите на присланный файл → «Установить». Если телефон спросит, "
-    "разрешите установку из Telegram («Настройки» → «Разрешить из этого источника») и вернитесь назад. "
-    "Google Play Защита может предупредить о неизвестном приложении — нажмите «Всё равно установить».\n\n"
-    "<b>3. Подключите расписание.</b> Нажмите «📋 Скопировать код», откройте приложение "
-    "«Расписание СГУГиТ» → «Вставить код» → «Подключить».\n\n"
-    "<b>4. Добавьте виджет.</b> В приложении нажмите «Добавить виджет на экран» — или удерживайте палец "
-    "на свободном месте рабочего стола → «Виджеты» → «Расписание СГУГиТ». Размер меняется от 2×2 до 4×4.\n\n"
-    "Готово ✨ Тёмная тема включается вместе с темой телефона.\n\n"
-    "🔒 <i>Код личный: по нему виджет узнаёт вас, поэтому не пересылайте его. "
-    "Если код попал к другому человеку, нажмите «🔄 Новый код» — старый перестанет работать.</i>")
-
-
-def _widget_unavailable(ctx: Ctx) -> Out | None:
-    if not ctx.repo.flag("ui_widget"):
-        return Out(toast="Виджет сейчас выключен", alert=True)
-    if not ctx.cfg.widget_url:
-        if ctx.is_admin:
-            return Out(toast="Виджет не работает: не задан адрес MINI_APP_URL (или WIDGET_URL) с https://", alert=True)
-        return Out(toast="Виджет временно недоступен. Попробуйте позже.", alert=True)
-    if not ctx.user.get("group_id"):
-        return Out(toast="Сначала выберите группу: виджет показывает её расписание", alert=True)
-    return None
-
-
-async def widget_ios_screen(ctx: Ctx) -> Screen:
-    code = widget.loader_code(await ctx.repo.widget_token(ctx.uid), ctx.cfg.widget_url)
-    kb: Kb = [[Btn("👀 Как это выглядит", "me:wg:look")],
-              [Btn("⬇️ Установить Scriptable", url=widget.APP_STORE_URL)]]
-    if len(code) <= widget.COPY_LIMIT:
-        kb.append([Btn("📋 Скопировать код", copy=code, style="primary")])
-    kb.append([Btn("📄 Показать код текстом", "me:wg:txt"), Btn("🔄 Новый код", "me:wg:new")])
-    kb.append(nav("me:wg"))
-    return Screen(WIDGET_IOS_TEXT, kb)
-
-
-async def widget_android_screen(ctx: Ctx) -> Screen:
-    code = widget.android_code(await ctx.repo.widget_token(ctx.uid), ctx.cfg.widget_url)
-    kb: Kb = [[Btn("👀 Как это выглядит", "me:wg:look:and")],
-              [Btn("⬇️ Скачать приложение", "me:wg:apk")]]
-    if len(code) <= widget.COPY_LIMIT:
-        kb.append([Btn("📋 Скопировать код", copy=code, style="primary")])
-    kb.append([Btn("📄 Показать код текстом", "me:wg:txt:and"), Btn("🔄 Новый код", "me:wg:new:and")])
-    kb.append(nav("me:wg"))
-    return Screen(WIDGET_ANDROID_TEXT, kb)
-
-
-async def widget_screen(ctx: Ctx, android: bool) -> Screen:
-    return await (widget_android_screen(ctx) if android else widget_ios_screen(ctx))
-
-
-async def open_widget_android(ctx: Ctx) -> Out:
-    """/start wa — ссылка «Открыть бота» из приложения на Android: сразу его инструкция и код."""
-    if not ctx.registered or _widget_unavailable(ctx):
-        return await start(ctx)
-    return Out(screen=await widget_android_screen(ctx), clear_state=True)
-
-
-async def _widget(ctx: Ctx, parts: list[str]) -> Out:
-    """me:wg — выбор телефона; me:wg:ios / me:wg:and — инструкции; :and в конце — экран Android."""
-    blocked = _widget_unavailable(ctx)
-    if blocked:
-        return blocked
-    act = parts[0] if parts else ""
-    android = act == "and" or (len(parts) > 1 and parts[-1] == "and")
-    back = "me:wg:and" if android else "me:wg:ios"
-    if act == "and":
-        return Out(screen=await widget_android_screen(ctx))
-    if act == "ios":
-        return Out(screen=await widget_ios_screen(ctx))
-    if act == "apk":
-        got = widget.apk()
-        if got is None:
-            return Out(toast="Файл приложения сейчас недоступен. Попробуйте позже.", alert=True)
-        blob, sha = got
-        await ctx.repo.audit(ctx.uid, "widget_apk", "")
-        return Out(file=(widget.APK_NAME, blob,
-                         "Приложение «Расписание СГУГиТ» для виджета. Нажмите на файл → «Установить», "
-                         "затем вернитесь к инструкции (шаг 3).\n\nSHA-256: " + sha),
-                   toast="Отправляю файл приложения…")
-    if act == "look" and android:
-        return Out(screen=Screen(
-            "<b>👀 Так виджет выглядит на Android</b>\n"
-            "Большой, средний и маленький виджет на рабочем столе, справа — в тёмной теме. "
-            "Сейчас идёт пара: видно предмет, аудиторию и сколько осталось до конца, а ниже — что будет дальше.\n\n"
-            "Рельеф на фоне — фрагмент топокарты: он понемногу меняется в течение дня. "
-            "Размер виджета меняется как угодно — раскладка подстраивается сама.",
-            [[Btn("🤖 К инструкции", "me:wg:and")]],
-            photo_path=str(widget.ANDROID_PREVIEW_PATH)))
-    if act == "look":
-        return Out(screen=Screen(
-            "<b>👀 Так виджет выглядит на iPhone</b>\n"
-            "Большой, средний и маленький виджет на экране «Домой», справа — экран блокировки. "
-            "Сейчас идёт пара: видно предмет, аудиторию и сколько осталось до конца, а ниже — что будет дальше.\n\n"
-            "Рельеф на фоне — фрагмент топокарты: он понемногу меняется в течение дня, а светлая или тёмная "
-            "тема включается вместе с темой iPhone.",
-            [[Btn("🍏 К инструкции", "me:wg:ios")]],
-            photo_path=str(widget.PREVIEW_PATH)))
-    if act == "txt" and android:
-        code = widget.android_code(await ctx.repo.widget_token(ctx.uid), ctx.cfg.widget_url)
-        return Out(screen=Screen(
-            "<b>📄 Код для приложения</b>\n"
-            "Нажмите на код ниже — Telegram его скопирует. Затем откройте приложение «Расписание СГУГиТ» "
-            "→ «Вставить код».\n\n"
-            f"<code>{fm.esc(code)}</code>",
-            [nav("me:wg:and")]))
-    if act == "txt":
-        # Запасной путь: старые версии Telegram не показывают кнопку «Скопировать».
-        code = widget.loader_code(await ctx.repo.widget_token(ctx.uid), ctx.cfg.widget_url)
-        return Out(screen=Screen(
-            "<b>📄 Код для Scriptable</b>\n"
-            "Нажмите на код ниже — Telegram его скопирует. Затем вставьте код в Scriptable (шаг 3 инструкции).\n\n"
-            f"<pre><code class=\"language-javascript\">{fm.esc(code)}</code></pre>",
-            [nav("me:wg:ios")]))
-    if act == "new":
-        suffix = ":and" if android else ""
-        if len(parts) > 1 and parts[1] == "y":
-            await ctx.repo.widget_token(ctx.uid, reset=True)
-            await ctx.repo.audit(ctx.uid, "widget_token_reset", "")
-            done = ("Готово: старый код больше не работает. Скопируйте новый и вставьте в приложении (шаг 3)"
-                    if android else "Готово: старый код больше не работает. Вставьте новый код в Scriptable (шаги 2–3)")
-            return Out(screen=await widget_screen(ctx, android), toast=done, alert=True)
-        again = ("Новый код нужно будет вставить в приложение заново: шаг 3 инструкции." if android
-                 else "Новый код нужно будет вставить в Scriptable заново: шаги 2 и 3 инструкции.")
-        return Out(screen=Screen(
-            "<b>🔄 Сделать новый код?</b>\n"
-            "Старый код перестанет работать, и виджет с ним покажет «Код виджета больше не действует». " + again,
-            [[danger_btn("Сделать новый код", "me:wg:new:y" + suffix), Btn("Отмена", back)]]))
-    return Out(screen=Screen(WIDGET_CHOICE_TEXT, [
-        [Btn("🍏 iPhone", "me:wg:ios"), Btn("🤖 Android", "me:wg:and")],
-        nav("me:menu"),
-    ]))
 
 
 async def _forget(ctx: Ctx, confirm: bool) -> Out:
@@ -986,7 +824,8 @@ async def on_cb_me(ctx: Ctx, parts: list[str]) -> Out:
     if act == "forget":
         return await _forget(ctx, len(parts) > 1 and parts[1] == "y")
     if act == "wg":
-        return await _widget(ctx, parts[1:])
+        from app.bot import logic_widget
+        return await logic_widget.handle(ctx, parts[1:])
     if act in ("findt_today", "findt_date", "ft", "ftw", "ftc", "ftp"):
         return await _teacher_nav(ctx, act, parts[1] if len(parts) > 1 else "")
     if act == "ics":

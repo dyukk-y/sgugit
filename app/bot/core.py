@@ -65,6 +65,9 @@ class Screen:
     html_content: bool = False  # исходный HTML длиннее того, что покажет Telegram
     photo_url: str | None = None  # фото с сайта вуза, если есть
     photo_path: str | None = None  # своё фото преподавателя из data/teacher_photos
+    # Готовая разметка Rich Messages — когда экрану нужна своя структура (шаги, карточки).
+    # Иначе её собирает rich_schedule из text; text в любом случае остаётся запасным видом.
+    rich_html: str | None = None
 
 
 @dataclass

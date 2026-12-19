@@ -33,6 +33,11 @@ from app.bot.logic_hw import capture_group_assignment
 from app.services.rich_schedule import schedule_rich_html
 
 log = logging.getLogger(__name__)
+
+
+def _rich_html(scr: Screen, text: str) -> str:
+    """Разметка Rich Messages для экрана: своя, если экран её задал, иначе из текста."""
+    return scr.rich_html or schedule_rich_html(text)
 MAX_TEXT = 4096
 MAX_UPLOAD = 5 * 1024 * 1024
 _TEACHER_PHOTO_CACHE: OrderedDict[str, bytes] = OrderedDict()
@@ -248,7 +253,7 @@ class Sender:
             if screen.rich:
                 try:
                     await self.bot.send_rich_message(
-                        chat_id=chat_id, rich_message=InputRichMessage(html=schedule_rich_html(text)),
+                        chat_id=chat_id, rich_message=InputRichMessage(html=_rich_html(screen, text)),
                         reply_markup=markup)
                     return
                 except TelegramAPIError as e:
@@ -267,7 +272,7 @@ class Sender:
             if screen.rich:
                 try:
                     msg = await self.bot.send_rich_message(
-                        chat_id=chat_id, rich_message=InputRichMessage(html=schedule_rich_html(text)))
+                        chat_id=chat_id, rich_message=InputRichMessage(html=_rich_html(screen, text)))
                 except TelegramAPIError as e:
                     log.debug("Rich pinned notification недоступно, используем обычный текст: %s", e)
                     msg = await self.bot.send_message(chat_id, text, parse_mode="HTML")
@@ -355,7 +360,7 @@ async def _send_screen_message(bot: Bot, chat_id: int, scr: Screen,
     if scr.rich and callable(rich_sender):
         try:
             return await rich_sender(
-                chat_id=chat_id, rich_message=InputRichMessage(html=schedule_rich_html(text)),
+                chat_id=chat_id, rich_message=InputRichMessage(html=_rich_html(scr, text)),
                 **send_kwargs)
         except TelegramAPIError as e:
             log.debug("Rich send недоступен, используем HTML: %s", e)
@@ -391,7 +396,7 @@ async def _edit(app: App, chat_id: int, message_id: int, scr: Screen) -> bool:
     if scr.rich:
         try:
             await app.bot.edit_message_text(chat_id=chat_id, message_id=message_id,
-                                            rich_message=InputRichMessage(html=schedule_rich_html(text)),
+                                            rich_message=InputRichMessage(html=_rich_html(scr, text)),
                                             reply_markup=markup)
             return True
         except TelegramAPIError as e:
@@ -500,7 +505,7 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
         if scr.rich:
             try:
                 msg = await app.bot.send_rich_message(
-                    chat_id=chat_id, rich_message=InputRichMessage(html=schedule_rich_html(text)),
+                    chat_id=chat_id, rich_message=InputRichMessage(html=_rich_html(scr, text)),
                     reply_markup=to_markup(scr.kb))
             except TelegramAPIError as e:
                 log.debug("Rich send недоступен, используем обычный текст: %s", e)
@@ -571,7 +576,7 @@ async def deliver_side_effects(app: App, chat_id: int, out: Out) -> None:
             if scr.rich:
                 try:
                     msg = await app.bot.send_rich_message(
-                        chat_id=uid, rich_message=InputRichMessage(html=schedule_rich_html(text)),
+                        chat_id=uid, rich_message=InputRichMessage(html=_rich_html(scr, text)),
                         reply_markup=markup)
                 except TelegramAPIError as e:
                     log.debug("Rich timed notification недоступно, используем HTML: %s", e)

@@ -291,7 +291,8 @@ async def handle_command(ctx: Ctx, name: str, args: str = "") -> Out | None:
         if logic_user.SHARED_GROUP.fullmatch(args):
             return await logic_user.open_shared(ctx, int(args[1:]))
         if args == "wa":
-            return await logic_user.open_widget_android(ctx)
+            from app.bot import logic_widget
+            return await logic_widget.open_android(ctx) or await logic_user.start(ctx)
         if logic_user.WIDGET_LINK.fullmatch(args):
             return await logic_user.open_from_widget(ctx, args)
         if args.startswith("hw_") and args[3:].isdigit() and ctx.registered:

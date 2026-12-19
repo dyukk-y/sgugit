@@ -711,12 +711,22 @@ function serveStatic(req, res, pathname) {
 const WIDGET_PORT = Number(process.env.WIDGET_PORT) || 8091;
 const WIDGET_MAX = 512 * 1024;
 
+// Виджеты присылают личный ключ в X-Widget-Key (не в адресе — адреса оседают в журналах).
+// Пересылаем только заголовок правильного вида: всё остальное до бота не доходит.
+const WIDGET_KEY = /^[A-Za-z0-9_-]{16,64}$/;
+function widgetHeaders(req) {
+  const headers = { 'X-Forwarded-For': clientIp(req), Accept: req.headers.accept || '*/*' };
+  const key = req.headers['x-widget-key'];
+  if (typeof key === 'string' && WIDGET_KEY.test(key)) headers['X-Widget-Key'] = key;
+  return headers;
+}
+
 function proxyWidget(req, res, pathname) {
   if (req.method !== 'GET' && req.method !== 'HEAD') return send(req, res, 405, 'Method Not Allowed', { Allow: 'GET, HEAD' });
   if (!/^\/w\/[A-Za-z0-9_.-]{1,64}$/.test(pathname)) return json(req, res, 404, { error: 'not_found' });
   const upstream = http.request({
     host: '127.0.0.1', port: WIDGET_PORT, path: pathname, method: req.method, timeout: 15000,
-    headers: { 'X-Forwarded-For': clientIp(req), Accept: req.headers.accept || '*/*' },
+    headers: widgetHeaders(req),
   }, (up) => {
     const chunks = [];
     let size = 0;
@@ -788,4 +798,4 @@ function start() {
   process.on('SIGINT', stop);
 }
 
-module.exports = { start, server, _internal: { watcher } };
+module.exports = { start, server, _internal: { watcher, widgetHeaders } };
