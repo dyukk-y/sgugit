@@ -43,6 +43,8 @@ public final class Schedule {
     public String group = "", parity = "";
     public long updatedMs;
     public int hwPending;
+    /** Версия своего фото на фоне (0 — геодезический рельеф). */
+    public long bg;
     /** Последняя версия приложения для Android, которую раздаёт бот (0 — не сообщил). */
     public int androidVersion;
     public final List<Lesson> lessons = new ArrayList<Lesson>();
@@ -68,6 +70,7 @@ public final class Schedule {
         s.parity = clip(o.optString("parity", ""), 16);
         if ("null".equals(s.parity)) s.parity = "";
         s.hwPending = Math.max(0, Math.min(999, o.optInt("hw_pending", 0)));
+        s.bg = Math.max(0, o.optLong("bg", 0));
         JSONObject apps = o.optJSONObject("apps");
         if (apps != null) s.androidVersion = Math.max(0, Math.min(1_000_000, apps.optInt("android", 0)));
         s.updatedMs = instant(o.optString("updated_at", ""), 0);

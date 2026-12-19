@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import difflib
 import hashlib
 import json
@@ -182,7 +183,7 @@ class Repo:
             for table in ("fsm", "hw_done", "ratings", "teacher_rating_scores", "teacher_rating_comments",
                           "teacher_review_reactions", "teacher_review_replies", "teacher_accounts",
                           "pending_questions", "support_messages", "support_tickets", "analytics_events",
-                          "widget_tokens"):
+                          "widget_tokens", "widget_backgrounds"):
                 await t.execute(f"DELETE FROM {table} WHERE user_id = ?", (uid,))
             await t.execute("DELETE FROM teacher_review_reactions WHERE review_id IN "
                             "(SELECT id FROM teacher_reviews WHERE user_id = ?)", (uid,))
@@ -201,17 +202,55 @@ class Repo:
                 return str(token)
         token = secrets.token_urlsafe(12)  # 16 символов [A-Za-z0-9_-], 96 бит
         await self.db.execute(
-            "INSERT INTO widget_tokens (user_id, token, created_at, last_used_at) VALUES (?, ?, ?, 0) "
+            "INSERT INTO widget_tokens (user_id, token, created_at, last_used_at, placed_at) VALUES (?, ?, ?, 0, 0) "
             "ON CONFLICT (user_id) DO UPDATE SET token = excluded.token, created_at = excluded.created_at, "
-            "last_used_at = 0", uid, token, now_ts())
+            "last_used_at = 0, placed_at = 0", uid, token, now_ts())
         return token
 
     async def widget_owner(self, token: str) -> dict | None:
-        """Чей это код: {'user_id', 'last_used_at'} или None, если код сброшен или не существует."""
-        return await self.db.fetchone("SELECT user_id, last_used_at FROM widget_tokens WHERE token = ?", token)
+        """Чей это код: {'user_id', 'last_used_at', 'placed_at'} или None, если код сброшен или не существует."""
+        return await self.db.fetchone("SELECT user_id, last_used_at, placed_at FROM widget_tokens WHERE token = ?",
+                                      token)
 
-    async def widget_touch(self, uid: int) -> None:
-        await self.db.execute("UPDATE widget_tokens SET last_used_at = ? WHERE user_id = ?", now_ts(), uid)
+    async def widget_touch(self, uid: int, placed: bool = False) -> None:
+        """Код забирал расписание; placed — запрос пришёл от виджета, который стоит на экране."""
+        if placed:
+            await self.db.execute("UPDATE widget_tokens SET last_used_at = ?, placed_at = ? WHERE user_id = ?",
+                                  now_ts(), now_ts(), uid)
+        else:
+            await self.db.execute("UPDATE widget_tokens SET last_used_at = ? WHERE user_id = ?", now_ts(), uid)
+
+    WIDGET_PLACED_TTL = 7 * 86400  # виджет на экране обновляется много раз в день; неделя тишины — его убрали
+
+    async def widget_placed(self, uid: int) -> bool:
+        """Виджет стоит на экране телефона: за последнюю неделю он сам забирал расписание по действующему коду."""
+        at = int(await self.db.scalar("SELECT placed_at FROM widget_tokens WHERE user_id = ?", uid) or 0)
+        return at > 0 and now_ts() - at < self.WIDGET_PLACED_TTL
+
+    async def widget_bg_version(self, uid: int) -> int:
+        """Версия своего фона виджета; 0 — фона нет, виджет рисует рельеф."""
+        return int(await self.db.scalar("SELECT ver FROM widget_backgrounds WHERE user_id = ?", uid) or 0)
+
+    async def widget_bg(self, uid: int) -> bytes | None:
+        raw = await self.db.scalar("SELECT image FROM widget_backgrounds WHERE user_id = ?", uid)
+        if not raw:
+            return None
+        try:
+            return base64.b64decode(raw, validate=True)
+        except (binascii.Error, ValueError):
+            return None
+
+    async def set_widget_bg(self, uid: int, jpeg: bytes) -> int:
+        # Версия строго растёт, даже если фото заменили дважды за одну миллисекунду.
+        ver = max(int(time.time() * 1000), await self.widget_bg_version(uid) + 1)
+        await self.db.execute(
+            "INSERT INTO widget_backgrounds (user_id, ver, image, created_at) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT (user_id) DO UPDATE SET ver = excluded.ver, image = excluded.image, "
+            "created_at = excluded.created_at", uid, ver, base64.b64encode(jpeg).decode("ascii"), now_ts())
+        return ver
+
+    async def clear_widget_bg(self, uid: int) -> None:
+        await self.db.execute("DELETE FROM widget_backgrounds WHERE user_id = ?", uid)
 
     async def ensure_user(self, uid: int) -> dict:
         u = await self.get_user(uid)

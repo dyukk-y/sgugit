@@ -709,7 +709,7 @@ function serveStatic(req, res, pathname) {
 // Расписание для виджета хранит бот (Python), он слушает только 127.0.0.1:WIDGET_PORT.
 // Снаружи виден лишь этот сервер, поэтому /w/… пересылаем боту как есть.
 const WIDGET_PORT = Number(process.env.WIDGET_PORT) || 8091;
-const WIDGET_MAX = 512 * 1024;
+const WIDGET_MAX = 1024 * 1024; // фото на фоне виджета — до 450 КБ, расписание — десятки КБ
 
 // Виджеты присылают личный ключ в X-Widget-Key (не в адресе — адреса оседают в журналах).
 // Пересылаем только заголовок правильного вида: всё остальное до бота не доходит.
@@ -718,6 +718,8 @@ function widgetHeaders(req) {
   const headers = { 'X-Forwarded-For': clientIp(req), Accept: req.headers.accept || '*/*' };
   const key = req.headers['x-widget-key'];
   if (typeof key === 'string' && WIDGET_KEY.test(key)) headers['X-Widget-Key'] = key;
+  // «Виджет стоит на экране» — только ровно «1»: по нему бот показывает кнопку «Фон виджета».
+  if (req.headers['x-widget-placed'] === '1') headers['X-Widget-Placed'] = '1';
   return headers;
 }
 

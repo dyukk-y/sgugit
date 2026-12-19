@@ -35,23 +35,33 @@ const BOT_URL = `https://t.me/${BOT}`;
 //   menu      — главное меню.
 const link = (payload) => `${BOT_URL}?start=${payload}`;
 const dayLink = (key) => link(`d${key.replace(/-/g, "")}`);
-const VERSION = 5;
+const VERSION = 6;
 
 const PARAM = String(args.widgetParameter || "").toLowerCase();
 
 // ── Цвета ───────────────────────────────────────────────────
-// Ровная поверхность, три ступени текста и один акцент — как на Android.
+// Три ступени текста и один акцент — как на Android. Под текстом — геодезический
+// рельеф: отмывка склонов и горизонтали цвета акцента. Своё фото человека — под
+// затемнением, текст на нём белый (тема PHOTO).
 const THEMES = {
-  light: { bg: "#FFFFFF", ink: "#15171A", ink2: "#4A4F57", ink3: "#858B94", accent: "#0A7350", red: "#C8341A", rule: ["#15171A", 0.12] },
-  dark: { bg: "#1B1D20", ink: "#EEEFF1", ink2: "#B4B8BF", ink3: "#7F858E", accent: "#5CC79B", red: "#FF7A5E", rule: ["#EEEFF1", 0.16] },
+  light: {
+    bg: "#FFFFFF", ink: "#15171A", ink2: "#4A4F57", ink3: "#858B94", accent: "#0A7350", red: "#C8341A", rule: ["#15171A", 0.12],
+    light: "#FFFFFF", shadow: "#15171A", hiA: 0.6, loA: 0.11, contourA: 0.22, indexA: 0.4, tintA: 0.06,
+  },
+  dark: {
+    bg: "#1B1D20", ink: "#EEEFF1", ink2: "#B4B8BF", ink3: "#7F858E", accent: "#5CC79B", red: "#FF7A5E", rule: ["#EEEFF1", 0.16],
+    light: "#FFFFFF", shadow: "#000000", hiA: 0.07, loA: 0.45, contourA: 0.24, indexA: 0.42, tintA: 0.07,
+  },
 };
+const PHOTO = { bg: "#000000", ink: "#FFFFFF", ink2: ["#FFFFFF", 0.84], ink3: ["#FFFFFF", 0.66], accent: "#8BE8BE", red: "#FFA08A", rule: ["#FFFFFF", 0.28] };
 const dark = /тёмн|темн|dark|ноч/.test(PARAM) ? true : /светл|light/.test(PARAM) ? false : Device.isUsingDarkAppearance();
 const TH = dark ? THEMES.dark : THEMES.light;
-const col = (h, a = 1) => new Color(h, a);
-const C = {
-  bg: col(TH.bg), ink: col(TH.ink), ink2: col(TH.ink2), ink3: col(TH.ink3),
-  accent: col(TH.accent), red: col(TH.red), rule: col(TH.rule[0], TH.rule[1]),
-};
+const col = (h, a = 1) => (Array.isArray(h) ? new Color(h[0], h[1]) : new Color(h, a));
+const colors = (t) => ({
+  bg: col(t.bg), ink: col(t.ink), ink2: col(t.ink2), ink3: col(t.ink3),
+  accent: col(t.accent), red: col(t.red), rule: col(t.rule),
+});
+let C = colors(TH);
 
 function kindName(k) {
   k = (k || "").toLowerCase().trim();
@@ -101,6 +111,8 @@ async function fetchSchedule() {
     const req = new Request(url);
     req.timeoutInterval = 12;
     req.headers = Object.assign({ Accept: "application/json", "X-Widget-Version": String(VERSION) }, headers);
+    // Виджет стоит на экране (а не запущен в приложении): после этого бот предложит свой фон.
+    if (config.runsInWidget) req.headers["X-Widget-Placed"] = "1";
     const json = await req.loadJSON();
     return { json, code: req.response ? req.response.statusCode : 0 };
   };
@@ -200,6 +212,227 @@ function pointIcon() {
   drawPoint(ctx, 20, 21, 30, Color.white(), 3.6);
   POINT_ICON = ctx.getImage();
   return POINT_ICON;
+}
+
+// ── Геодезический рельеф ────────────────────────────────────
+// Поле высот из нескольких холмов, медленно дышит со временем. Склоны освещены
+// настоящим солнцем Новосибирска (ночью — условный свет с северо-запада), высоты
+// чуть подкрашены акцентом, горизонтали — через 0,075, каждая пятая утолщённая.
+// Та же модель, что Relief.java на Android.
+const RAD = Math.PI / 180;
+function rng(seed) { let s = seed >>> 0; return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296); }
+function seedOf(str) { let h = 2166136261; for (const ch of str) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; }
+const hexRgb = (h) => { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+const mixRgb = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const rgbHex = (c) => "#" + c.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("");
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+// Высота и азимут Солнца (упрощённые формулы NOAA), градусы; азимут от севера по часовой.
+function sunPosition(date, lat = 55.03, lon = 82.92) {
+  const d = date.getTime() / 86400000 - 10957.5;
+  const g = (357.529 + 0.98560028 * d) * RAD;
+  const q = 280.459 + 0.98564736 * d;
+  const L = (q + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * RAD;
+  const e = (23.439 - 0.00000036 * d) * RAD;
+  const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L));
+  const dec = Math.asin(Math.sin(e) * Math.sin(L));
+  const gmst = (((18.697374558 + 24.06570982441908 * d) % 24) + 24) % 24;
+  const H = (gmst * 15 + lon) * RAD - ra;
+  const phi = lat * RAD;
+  const alt = Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H));
+  const az = Math.atan2(-Math.sin(H), Math.tan(dec) * Math.cos(phi) - Math.sin(phi) * Math.cos(H));
+  return { alt: alt / RAD, az: ((az / RAD) + 360) % 360 };
+}
+
+function terrain(W, H, seed, peak, t) {
+  const r = rng(seed);
+  const D = Math.max(W, H);
+  const P = (a, b) => a + r() * (b - a);
+  const hills = [{ x: peak.x * W, y: peak.y * H, a: 1, s: 0.3 * D, rx: 0.05 * D, ry: 0.04 * D, px: P(5, 9), py: P(6, 11), pa: P(7, 13), ph: r() * 6.28 }];
+  for (let i = 0; i < 6; i++) {
+    hills.push({ x: r() * W, y: r() * H, a: r() * 0.9 - 0.35, s: P(0.12, 0.4) * D, rx: P(0.08, 0.2) * D, ry: P(0.08, 0.2) * D, px: P(4, 14), py: P(4, 14), pa: P(5, 16), ph: r() * 6.28 });
+  }
+  const now = hills.map((h) => ({
+    x: h.x + h.rx * Math.sin(t / h.px + h.ph),
+    y: h.y + h.ry * Math.cos(t / h.py + h.ph * 1.3),
+    a: h.a * (1 + 0.22 * Math.sin(t / h.pa + h.ph * 0.7)),
+    s2: 2 * h.s * h.s,
+  }));
+  const k1 = r() * 6.28 + t / P(9, 17), k2 = r() * 6.28 + t / P(9, 17), f1 = P(2, 4), f2 = P(2, 4);
+  return (x, y) => {
+    let v = 0.07 * Math.sin((x / D) * f1 * 3.14 + k1) * Math.cos((y / D) * f2 * 3.14 + k2);
+    for (const h of now) { const dx = x - h.x, dy = y - h.y; v += h.a * Math.exp(-(dx * dx + dy * dy) / h.s2); }
+    return v;
+  };
+}
+
+function contours(f, W, H, step, levels) {
+  const nx = Math.ceil(W / step) + 1, ny = Math.ceil(H / step) + 1;
+  const v = [];
+  for (let j = 0; j < ny; j++) { const row = []; for (let i = 0; i < nx; i++) row.push(f(i * step, j * step)); v.push(row); }
+  const out = levels.map(() => []);
+  const lerp = (a, b, va, vb, L) => a + ((L - va) / (vb - va || 1e-9)) * (b - a);
+  for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    const x = i * step, y = j * step;
+    const a = v[j][i], b = v[j][i + 1], c = v[j + 1][i + 1], d = v[j + 1][i];
+    levels.forEach((L, k) => {
+      const idx = (a > L ? 8 : 0) | (b > L ? 4 : 0) | (c > L ? 2 : 0) | (d > L ? 1 : 0);
+      if (idx === 0 || idx === 15) return;
+      const top = [lerp(x, x + step, a, b, L), y], right = [x + step, lerp(y, y + step, b, c, L)];
+      const bottom = [lerp(x, x + step, d, c, L), y + step], left = [x, lerp(y, y + step, a, d, L)];
+      const S = {
+        1: [[left, bottom]], 2: [[bottom, right]], 3: [[left, right]], 4: [[top, right]], 5: [[left, top], [bottom, right]],
+        6: [[top, bottom]], 7: [[left, top]], 8: [[left, top]], 9: [[top, bottom]], 10: [[left, bottom], [top, right]],
+        11: [[top, right]], 12: [[left, right]], 13: [[bottom, right]], 14: [[left, bottom]],
+      }[idx];
+      for (const s of S) out[k].push(s);
+    });
+  }
+  return out;
+}
+
+function lighting(now) {
+  const sun = sunPosition(now);
+  let az = sun.az, alt = sun.alt, power = 1;
+  if (sun.alt < -6) { az = 315; alt = 40; power = 0.4; }
+  else if (sun.alt < 4) { const k = (sun.alt + 6) / 10; alt = Math.max(sun.alt, 8); power = 0.4 + 0.6 * k; }
+  const el = Math.max(alt, 9) * RAD;
+  return { Lx: Math.cos(el) * Math.sin(az * RAD), Ly: -Math.cos(el) * Math.cos(az * RAD), Lz: Math.sin(el), power };
+}
+
+// Размеры виджетов в pt (у разных iPhone чуть различаются — картинка растянется без искажений).
+const LAYOUT = {
+  small: { size: [158, 158], peak: [0.84, 0.14], label: false },
+  medium: { size: [338, 158], peak: [0.9, 0.18], label: false },
+  large: { size: [338, 354], peak: [0.84, 0.1], label: true },
+};
+const layoutOf = (family) => LAYOUT[family === "extraLarge" ? "large" : family] || LAYOUT.small;
+
+function reliefBackground(family, now) {
+  const L = layoutOf(family);
+  const [W, H] = L.size;
+  const f = terrain(W, H, seedOf(`sgugit-${family === "extraLarge" ? "large" : family}`), { x: L.peak[0], y: L.peak[1] }, now.getTime() / 3600e3);
+  const light = lighting(now);
+  const ctx = new DrawContext();
+  ctx.size = new Size(W, H);
+  ctx.opaque = true;
+  ctx.respectScreenScale = true;
+  const bg = hexRgb(TH.bg), accent = hexRgb(TH.accent), hi = hexRgb(TH.light), lo = hexRgb(TH.shadow);
+  ctx.setFillColor(col(TH.bg));
+  ctx.fillRect(new Rect(0, 0, W, H));
+
+  // Отмывка: ячейки 2×2 pt, 8 ступеней высоты × 21 ступень света — по одному пути на цвет.
+  // Слева, под текстом, спокойнее; к правому краю — в полную силу.
+  try {
+    const cs = 2, EX = 90, SH = 10, HB = 8;
+    const paths = new Map();
+    for (let y = 0; y < H; y += cs) for (let x = 0; x < W; x += cs) {
+      const cx = x + cs / 2, cy = y + cs / 2;
+      const v = f(cx, cy);
+      const gx = (f(cx + 1, cy) - f(cx - 1, cy)) * EX / 2, gy = (f(cx, cy + 1) - f(cx, cy - 1)) * EX / 2;
+      const dot = (-gx * light.Lx - gy * light.Ly + light.Lz) / Math.sqrt(gx * gx + gy * gy + 1);
+      const calm = 0.35 + 0.65 * clamp((cx / W - 0.25) / 0.6, 0, 1);
+      const sh = clamp(Math.round((dot - light.Lz) * light.power * calm * 16), -SH, SH);
+      const tint = clamp(Math.round(clamp((v + 0.25) / 1.4, 0, 1) * calm * (HB - 1)), 0, HB - 1);
+      const key = tint * (2 * SH + 1) + sh + SH;
+      let p = paths.get(key);
+      if (!p) { p = new Path(); paths.set(key, p); }
+      p.addRect(new Rect(x, y, cs + 0.5, cs + 0.5));
+    }
+    for (const [key, p] of paths) {
+      const tint = Math.floor(key / (2 * SH + 1)), sh = (key % (2 * SH + 1)) - SH;
+      let c = mixRgb(bg, accent, (tint / (HB - 1)) * TH.tintA);
+      const k = Math.abs(sh) / SH;
+      c = sh > 0 ? mixRgb(c, hi, k * TH.hiA) : mixRgb(c, lo, k * TH.loA);
+      ctx.addPath(p);
+      ctx.setFillColor(new Color(rgbHex(c)));
+      ctx.fillPath();
+    }
+  } catch (_) { /* не хватило ресурсов — рельеф без отмывки */ }
+
+  const levels = [];
+  for (let z = -0.6; z <= 1.3 + 1e-9; z += 0.075) levels.push(z);
+  contours(f, W, H, 4, levels).forEach((segs, k) => {
+    if (!segs.length) return;
+    const index = k % 5 === 0;
+    const p = new Path();
+    for (const [a, b] of segs) { p.move(new Point(a[0], a[1])); p.addLine(new Point(b[0], b[1])); }
+    ctx.addPath(p);
+    ctx.setStrokeColor(col(TH.accent, index ? TH.indexA : TH.contourA));
+    ctx.setLineWidth(index ? 1.1 : 0.65);
+    ctx.strokePath();
+  });
+
+  if (L.label) {
+    // Пункт ГГС с отметкой высоты — справа, между строкой состояния и номером аудитории.
+    let best = { v: -9, x: L.peak[0] * W, y: L.peak[1] * H };
+    for (let y = 94; y <= 118; y += 3) for (let x = W * 0.62; x <= W - 26; x += 3) {
+      const v = f(x, y);
+      if (v > best.v) best = { v, x, y };
+    }
+    drawPoint(ctx, best.x, best.y, 9, col(TH.ink, 0.7), 1.1);
+    ctx.setFont(Font.semiboldSystemFont(8));
+    ctx.setTextColor(col(TH.ink, 0.6));
+    ctx.drawText((120 + best.v * 110).toFixed(1).replace(".", ","), new Point(best.x - 32, best.y - 4));
+  }
+  return ctx.getImage();
+}
+
+// ── Своё фото на фоне ───────────────────────────────────────
+// Человек присылает фото боту; версию сервер пишет в расписании (поле bg), само фото
+// отдаёт по ключу (GET /w/bg). Храним копию рядом с кешем расписания.
+const BG_FILE = fm.joinPath(fm.documentsDirectory(), "sgugit-widget-bg.jpg");
+const BG_VER = fm.joinPath(fm.documentsDirectory(), "sgugit-widget-bg.txt");
+
+function dropPhoto() {
+  for (const f of [BG_FILE, BG_VER]) if (fm.fileExists(f)) fm.remove(f);
+}
+
+function savedPhoto() {
+  try { return fm.fileExists(BG_FILE) ? fm.readImage(BG_FILE) : null; } catch (_) { return null; }
+}
+
+async function loadPhoto(data, source) {
+  if (!TOKEN || source === "demo" || data.message) return null;
+  const ver = Math.max(0, Math.floor(Number(data.bg) || 0));
+  if (ver === 0) {
+    if (source === "live") dropPhoto();       // человек вернул рельеф
+    return null;
+  }
+  const have = fm.fileExists(BG_VER) ? fm.readString(BG_VER).trim() : "";
+  if (have === String(ver) || source !== "live") return savedPhoto();
+  const req = new Request(API + "bg");
+  req.timeoutInterval = 15;
+  req.headers = { Accept: "image/jpeg", "X-Widget-Key": TOKEN, "X-Widget-Version": String(VERSION) };
+  try {
+    const img = await req.loadImage();
+    const code = req.response ? req.response.statusCode : 0;
+    if (code === 404) { dropPhoto(); return null; }
+    if (code !== 200 || !img || !img.size || img.size.width < 1) throw new Error(`HTTP ${code}`);
+    fm.writeImage(BG_FILE, img);
+    fm.writeString(BG_VER, String(ver));
+    return img;
+  } catch (_) {
+    if (req.response && req.response.statusCode === 404) { dropPhoto(); return null; }
+    return savedPhoto();                      // нет сети — пока прежнее фото
+  }
+}
+
+// Фото по центру с обрезкой краёв и затемнение сверху вниз 34 → 60 %, как на Android.
+function photoBackground(family, photo) {
+  const [W, H] = layoutOf(family).size;
+  const ctx = new DrawContext();
+  ctx.size = new Size(W, H);
+  ctx.opaque = true;
+  ctx.respectScreenScale = true;
+  const k = Math.max(W / photo.size.width, H / photo.size.height);
+  const pw = photo.size.width * k, ph = photo.size.height * k;
+  ctx.drawImageInRect(photo, new Rect((W - pw) / 2, (H - ph) / 2, pw, ph));
+  for (let y = 0; y < H; y += 1) {
+    ctx.setFillColor(new Color("#000000", 0.34 + 0.26 * (y / H)));
+    ctx.fillRect(new Rect(0, y, W, 1));
+  }
+  return ctx.getImage();
 }
 
 // ── Примитивы раскладки ─────────────────────────────────────
@@ -504,6 +737,16 @@ async function makeWidget(family) {
   const lock = family.startsWith("accessory");
   if (!lock) {
     w.backgroundColor = C.bg;
+    let photo = null;
+    try { photo = await loadPhoto(data, source); } catch (_) { photo = null; }
+    try {
+      if (photo) {
+        w.backgroundImage = photoBackground(family, photo);
+        C = colors(PHOTO);
+      } else {
+        w.backgroundImage = reliefBackground(family, now);
+      }
+    } catch (_) { /* фон не нарисовался — остаётся ровный цвет темы */ }
   }
 
   if (data.message) {

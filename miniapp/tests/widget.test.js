@@ -5,8 +5,18 @@ const assert = require('node:assert');
 const http = require('node:http');
 
 const seen = [];
+// «Фото» для фона: все 256 значений байта, чтобы заметить любую перекодировку по дороге.
+const PHOTO = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(400 * 1024, 0).map((_, i) => i % 256)]);
 const upstream = http.createServer((req, res) => {
-  seen.push({ url: req.url, key: req.headers['x-widget-key'], xff: req.headers['x-forwarded-for'] });
+  seen.push({ url: req.url, key: req.headers['x-widget-key'], xff: req.headers['x-forwarded-for'], placed: req.headers['x-widget-placed'] });
+  if (req.url === '/w/bg') {
+    res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, no-store' });
+    return res.end(PHOTO);
+  }
+  if (req.url === '/w/huge') {
+    res.writeHead(200, { 'Content-Type': 'image/jpeg' });
+    return res.end(Buffer.alloc(1024 * 1024 + 1));
+  }
   res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end('{"ok":true}');
 });
@@ -56,4 +66,28 @@ test('старый способ — ключ в адресе — работае�
   const r = await fetch(`${base}/w/AbCdEfGh_123-xyz`);
   assert.strictEqual(r.status, 200);
   assert.strictEqual(seen[0].url, '/w/AbCdEfGh_123-xyz');
+});
+
+test('фото для фона доходит байт в байт', async () => {
+  const r = await fetch(`${base}/w/bg`, { headers: { 'X-Widget-Key': 'AbCdEfGh_123-xyz', 'Accept-Encoding': 'identity' } });
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.headers.get('content-type'), 'image/jpeg');
+  assert.strictEqual(r.headers.get('cache-control'), 'private, no-store');
+  assert.ok(Buffer.from(await r.arrayBuffer()).equals(PHOTO));
+});
+
+test('ответ больше 1 МБ не пересылается', async () => {
+  const r = await fetch(`${base}/w/huge`);
+  assert.strictEqual(r.status, 502);
+});
+
+test('«виджет на экране» пересылается только как «1»', async () => {
+  const cases = [['1', '1'], ['true', undefined], ['11', undefined], [null, undefined]];
+  for (const [sent, got] of cases) {
+    seen.length = 0;
+    const headers = { 'X-Widget-Key': 'AbCdEfGh_123-xyz' };
+    if (sent !== null) headers['X-Widget-Placed'] = sent;
+    await fetch(`${base}/w/s`, { headers });
+    assert.strictEqual(seen[0].placed, got, String(sent));
+  }
 });

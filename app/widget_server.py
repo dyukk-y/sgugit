@@ -5,7 +5,8 @@
 
 GET /w/w.js     — сам виджет iPhone (app/services/widget.app_script);
 GET /w/s        — расписание человека в JSON, ключ в заголовке X-Widget-Key;
-GET /w/<ключ>   — то же для виджетов, которые передают ключ в адресе (прежний способ).
+GET /w/<ключ>   — то же для виджетов, которые передают ключ в адресе (прежний способ);
+GET /w/bg       — своё фото человека на фоне виджета (JPEG), ключ в заголовке X-Widget-Key.
 
 Защита: ключ — 96 случайных бит, подобрать его нельзя, а попытки ещё и ограничены:
 с одного адреса не больше MISS_PER_IP неверных ключей за 10 минут. Остальные лимиты
@@ -87,21 +88,33 @@ def build_app(repo: Repo, base_url: str, *, ensure_schedule: Callable[[int], Awa
         return web.Response(text=widget.app_script(base_url), content_type="text/javascript", charset="utf-8",
                             headers={"Cache-Control": "no-cache"})
 
-    async def answer(request: web.Request, token: str) -> web.Response:
+    async def owner_of(request: web.Request, token: str) -> int | web.Response:
+        """Чей ключ: id человека или готовый ответ (лимит, неверный ключ)."""
         ip = request.headers.get("X-Forwarded-For", "").split(",")[-1].strip() or (request.remote or "")
         moment = time.monotonic()
         if misses.blocked(ip, moment) or not by_ip.allow(ip, moment):
             return _json({"error": "rate_limited"}, 429)
+        owner = await repo.widget_owner(token) if widget.TOKEN_RE.fullmatch(token) else None
+        if owner is None:
+            misses.allow(ip, moment)
+            return _json(widget.REVOKED)
+        uid = int(owner["user_id"])
+        if not by_key.allow(str(uid), moment):
+            return _json({"error": "rate_limited"}, 429)
+        # «Стою на экране» сообщают только сами виджеты: скрипт, запущенный в Scriptable, и
+        # приложение Android без виджета на рабочем столе заголовок не шлют.
+        placed = request.headers.get(widget.PLACED_HEADER, "") == "1"
+        now = tu.now_ts()
+        if (now - int(owner.get("last_used_at") or 0) >= TOUCH_EVERY
+                or (placed and now - int(owner.get("placed_at") or 0) >= TOUCH_EVERY)):
+            await repo.widget_touch(uid, placed)
+        return uid
+
+    async def answer(request: web.Request, token: str) -> web.Response:
         try:
-            owner = await repo.widget_owner(token) if widget.TOKEN_RE.fullmatch(token) else None
-            if owner is None:
-                misses.allow(ip, moment)
-                return _json(widget.REVOKED)
-            uid = int(owner["user_id"])
-            if not by_key.allow(str(uid), moment):
-                return _json({"error": "rate_limited"}, 429)
-            if tu.now_ts() - int(owner.get("last_used_at") or 0) >= TOUCH_EVERY:
-                await repo.widget_touch(uid)
+            uid = await owner_of(request, token)
+            if isinstance(uid, web.Response):
+                return uid
             if ensure_schedule is not None:
                 user = await repo.get_user(uid)
                 if user and user.get("group_id") and not loading:
@@ -110,6 +123,24 @@ def build_app(repo: Repo, base_url: str, *, ensure_schedule: Callable[[int], Awa
         except Exception:  # noqa: BLE001 - виджет покажет сохранённое расписание
             log.exception("Виджет: ошибка при сборке расписания")
             return _json({"error": "internal"}, 503)
+
+    async def background(request: web.Request) -> web.Response:
+        token = request.headers.get(widget.KEY_HEADER, "").strip()
+        if not token:
+            return _json({"error": "no_key"}, 400)
+        try:
+            uid = await owner_of(request, token)
+            if isinstance(uid, web.Response):
+                # Ответ «код не действует» — JSON для расписания; картинке нужен статус ошибки.
+                return uid if uid.status != 200 else _json({"error": "revoked"}, 403)
+            image = await repo.widget_bg(uid)
+        except Exception:  # noqa: BLE001 - виджет оставит прежний фон
+            log.exception("Виджет: ошибка при выдаче фона")
+            return _json({"error": "internal"}, 503)
+        if image is None:
+            return _json({"error": "no_bg"}, 404)
+        return web.Response(body=image, content_type="image/jpeg",
+                            headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
     async def by_header(request: web.Request) -> web.Response:
         token = request.headers.get(widget.KEY_HEADER, "").strip()
@@ -125,6 +156,7 @@ def build_app(repo: Repo, base_url: str, *, ensure_schedule: Callable[[int], Awa
     app = web.Application()
     app.router.add_get(widget.SCRIPT_URL, script)
     app.router.add_get("/w/s", by_header)
+    app.router.add_get(widget.BG_URL, background)  # раньше /w/{token}: иначе «bg» сочтут ключом
     app.router.add_get("/w/{token}", by_path)
     return app
 

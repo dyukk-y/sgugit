@@ -62,8 +62,8 @@ public final class WidgetRenderer {
     }
 
     private void draw(boolean forceNext) {
-        g.fillRect(0, 0, g.width(), g.height(), p.bg);
         Size size = sizeFor(W, H);
+        background(size);
         res.nextRedraw = now + 30 * 60_000L;
         if (data.isMessage()) {
             message(size == Size.SMALL);
@@ -78,6 +78,25 @@ public final class WidgetRenderer {
         if (size == Size.SMALL) small(m);
         else if (size == Size.MEDIUM) medium(m);
         else large(m);
+    }
+
+    /**
+     * Фон: по умолчанию — живой рельеф; если человек поставил своё фото, телефон уже
+     * нарисовал его на холсте, а здесь поверх ложится затемнение, чтобы белый текст читался.
+     */
+    private void background(Size size) {
+        if (p.photo) {
+            int h = g.height(), step = Math.max(1, Math.round(s));
+            for (int y = 0; y < h; y += step) {
+                float t = y / (float) h;
+                g.fillRect(0, y, g.width(), Math.min(step, h - y), Palette.alpha(0xFF000000, 0.34f + 0.26f * t));
+            }
+            return;
+        }
+        float[] peak = size == Size.SMALL ? new float[]{0.84f, 0.14f}
+                : size == Size.MEDIUM ? new float[]{0.9f, 0.18f} : new float[]{0.84f, 0.1f};
+        Relief.draw(g, p, W, H, s, "sgugit-" + size.name().toLowerCase(Locale.ROOT), peak[0], peak[1],
+                size == Size.LARGE, now);
     }
 
     // ── примитивы ──────────────────────────────────────────────

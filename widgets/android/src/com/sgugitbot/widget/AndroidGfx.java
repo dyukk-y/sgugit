@@ -3,6 +3,7 @@ package com.sgugitbot.widget;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.RectF;
@@ -15,12 +16,15 @@ import com.sgugitbot.widget.core.Gfx;
 final class AndroidGfx implements Gfx {
     final Bitmap bitmap;
     private final Canvas canvas;
-    private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG),
+    private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), stroke = new Paint(Paint.ANTI_ALIAS_FLAG),
             text = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
 
     AndroidGfx(int w, int h) {
         bitmap = Bitmap.createBitmap(Math.max(1, w), Math.max(1, h), Bitmap.Config.ARGB_8888);
         canvas = new Canvas(bitmap);
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeCap(Paint.Cap.ROUND);
+        stroke.setStrokeJoin(Paint.Join.ROUND);
     }
 
     private static final android.util.SparseArray<Typeface> FACES = new android.util.SparseArray<Typeface>();
@@ -55,6 +59,29 @@ final class AndroidGfx implements Gfx {
         canvas.drawCircle(cx, cy, r, fill);
     }
 
+    @Override public void drawPixels(int[] argb, int w, int h, float x, float y, float dw, float dh) {
+        Bitmap b = Bitmap.createBitmap(argb, w, h, Bitmap.Config.ARGB_8888);
+        Paint p = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
+        canvas.drawBitmap(b, null, new RectF(x, y, x + dw, y + dh), p);
+        b.recycle();
+    }
+
+    @Override public void strokeSegments(float[] xy, int count, float width, int argb) {
+        stroke.setColor(argb);
+        stroke.setStrokeWidth(width);
+        canvas.drawLines(xy, 0, count * 4, stroke);
+    }
+
+    @Override public void strokePolygon(float[] xy, float width, int argb) {
+        Path p = new Path();
+        p.moveTo(xy[0], xy[1]);
+        for (int i = 2; i < xy.length; i += 2) p.lineTo(xy[i], xy[i + 1]);
+        p.close();
+        stroke.setColor(argb);
+        stroke.setStrokeWidth(width);
+        canvas.drawPath(p, stroke);
+    }
+
     @Override public float textWidth(String s, float size, int weight) {
         text.setTypeface(typeface(weight));
         text.setTextSize(size);
@@ -70,6 +97,14 @@ final class AndroidGfx implements Gfx {
 
     /** Живой счётчик ставит RemoteViews (Chronometer) — на картинке его нет. */
     @Override public void drawTimer(long until, long now, float x, float baseline, float size, int weight, int argb) {
+    }
+
+    /** Фото на весь холст с обрезкой по центру, как centerCrop. */
+    void drawCover(Bitmap photo) {
+        float k = Math.max(bitmap.getWidth() / (float) photo.getWidth(), bitmap.getHeight() / (float) photo.getHeight());
+        float w = photo.getWidth() * k, h = photo.getHeight() * k;
+        float x = (bitmap.getWidth() - w) / 2, y = (bitmap.getHeight() - h) / 2;
+        canvas.drawBitmap(photo, null, new RectF(x, y, x + w, y + h), new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG));
     }
 
     /** Скругляет углы (до Android 12 лаунчер сам этого не делает). */

@@ -423,7 +423,7 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
     old = app.anchors.get(chat_id)
     old_photo = app.photo_anchors.get(chat_id)
     target = None
-    if not out.new_message and not (scr.photo_url or scr.photo_path):
+    if not out.new_message and not (scr.photo_url or scr.photo_path or scr.photo_bytes):
         target = source.message_id if source is not None else old
     if target is not None and await _edit(app, chat_id, target, scr):
         app.anchors[chat_id] = target
@@ -436,14 +436,17 @@ async def render(app: App, chat_id: int, out: Out, source: Message | None = None
         return
 
     text = scr.text if scr.html_content else scr.text[:MAX_TEXT]
-    if scr.photo_path:
+    if scr.photo_path or scr.photo_bytes:
         photo_msg = None
         try:
-            with open(scr.photo_path, "rb") as photo_file:
-                payload = photo_file.read(MAX_UPLOAD + 1)
+            if scr.photo_bytes:
+                payload, filename = scr.photo_bytes, "preview.jpg"
+            else:
+                with open(scr.photo_path, "rb") as photo_file:
+                    payload = photo_file.read(MAX_UPLOAD + 1)
+                filename = scr.photo_path.rsplit("/", 1)[-1]
             if not payload or len(payload) > MAX_UPLOAD:
                 raise ValueError("локальный портрет пустой или превышает лимит Telegram")
-            filename = scr.photo_path.rsplit("/", 1)[-1]
             photo = BufferedInputFile(payload, filename=filename)
             # Фото встраивается в Rich Message: сохраняются новый стиль и единая клавиатура.
             photo_msg = await _send_teacher_photo_message(
@@ -1258,7 +1261,8 @@ def build_router(app: App) -> Router:
             await safe_delete(message)
             return
         state, _ = await app.repo.get_state(message.from_user.id)
-        if state == "ad:session_import":
+        # Фото, которое бот разбирает сам (скан расписания сессии, фон виджета), — скачиваем.
+        if state in ("ad:session_import", "me:wg:bg"):
             photo = message.photo[-1]
             if (photo.file_size or 0) > MAX_UPLOAD:
                 out = Out(screen=Screen("Фото слишком большое (максимум 5 МБ)."))
@@ -1266,8 +1270,8 @@ def build_router(app: App) -> Router:
                 buf = io.BytesIO()
                 try:
                     await app.bot.download(photo, destination=buf)
-                    out = await run_process(app, message.from_user,
-                                            document=("session-scan.jpg", buf.getvalue()))
+                    name = "session-scan.jpg" if state == "ad:session_import" else "widget-bg.jpg"
+                    out = await run_process(app, message.from_user, document=(name, buf.getvalue()))
                 except TelegramAPIError:
                     out = Out(screen=Screen("Не удалось скачать фото, попробуйте ещё раз."))
             await render(app, message.chat.id, out)

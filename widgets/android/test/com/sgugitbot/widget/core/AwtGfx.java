@@ -2,11 +2,14 @@ package com.sgugitbot.widget.core;
 
 import javax.imageio.ImageIO;
 import java.awt.AlphaComposite;
+import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.geom.Ellipse2D;
+import java.awt.geom.Line2D;
+import java.awt.geom.Path2D;
 import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.File;
@@ -62,6 +65,35 @@ public final class AwtGfx implements Gfx {
         g.fill(new Ellipse2D.Float(cx - r, cy - r, 2 * r, 2 * r));
     }
 
+    @Override public void drawPixels(int[] argb, int w, int h, float x, float y, float dw, float dh) {
+        BufferedImage b = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        b.setRGB(0, 0, w, h, argb, 0, w);
+        Graphics2D g2 = (Graphics2D) g.create();
+        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        g2.drawImage(b, Math.round(x), Math.round(y), Math.round(dw), Math.round(dh), null);
+        g2.dispose();
+    }
+
+    @Override public void strokeSegments(float[] xy, int count, float width, int argb) {
+        g.setColor(c(argb));
+        g.setStroke(new BasicStroke(width, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        Path2D.Float p = new Path2D.Float();
+        for (int i = 0; i < count; i++) {
+            p.append(new Line2D.Float(xy[i * 4], xy[i * 4 + 1], xy[i * 4 + 2], xy[i * 4 + 3]), false);
+        }
+        g.draw(p);
+    }
+
+    @Override public void strokePolygon(float[] xy, float width, int argb) {
+        Path2D.Float p = new Path2D.Float();
+        p.moveTo(xy[0], xy[1]);
+        for (int i = 2; i < xy.length; i += 2) p.lineTo(xy[i], xy[i + 1]);
+        p.closePath();
+        g.setColor(c(argb));
+        g.setStroke(new BasicStroke(width, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.draw(p);
+    }
+
     @Override public float textWidth(String s, float size, int weight) {
         g.setFont(font(weight).deriveFont(size));
         return (float) g.getFontMetrics().getStringBounds(s, g).getWidth();
@@ -75,6 +107,16 @@ public final class AwtGfx implements Gfx {
 
     @Override public void drawTimer(long until, long now, float x, float baseline, float size, int weight, int argb) {
         drawText(Words.countdown(until - now), x, baseline, size, weight, argb);
+    }
+
+    /** Фото на весь холст с обрезкой по центру (для превью с фоном человека). */
+    public void drawCover(BufferedImage photo) {
+        float k = Math.max(img.getWidth() / (float) photo.getWidth(), img.getHeight() / (float) photo.getHeight());
+        int w = Math.round(photo.getWidth() * k), h = Math.round(photo.getHeight() * k);
+        Graphics2D g2 = (Graphics2D) g.create();
+        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        g2.drawImage(photo, (img.getWidth() - w) / 2, (img.getHeight() - h) / 2, w, h, null);
+        g2.dispose();
     }
 
     public void save(File f) throws Exception {

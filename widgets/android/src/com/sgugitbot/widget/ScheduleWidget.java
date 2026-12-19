@@ -8,6 +8,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.Resources;
+import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -18,6 +19,7 @@ import android.view.View;
 import android.widget.RemoteViews;
 
 import com.sgugitbot.widget.core.Demo;
+import com.sgugitbot.widget.core.Palette;
 import com.sgugitbot.widget.core.Schedule;
 import com.sgugitbot.widget.core.WidgetRenderer;
 
@@ -83,8 +85,10 @@ public final class ScheduleWidget extends AppWidgetProvider {
         if (!store.linked()) return false;
         long now = System.currentTimeMillis();
         try {
-            Api.Reply r = Api.fetch(store.base(), store.token());
+            Api.Reply r = Api.fetch(store.base(), store.token(), placed(context));
             store.saved(r.json, now);
+            // Своё фото на фоне: только по настоящему расписанию, не по служебному сообщению.
+            if (!r.schedule.isMessage()) Background.sync(context, store, r.schedule.bg);
             return true;
         } catch (Exception e) {
             Log.i(TAG, "нет связи с сервером бота: " + e.getMessage());
@@ -93,22 +97,38 @@ public final class ScheduleWidget extends AppWidgetProvider {
         }
     }
 
+    /** Хоть один виджет добавлен на рабочий стол. */
+    static boolean placed(Context context) {
+        try {
+            int[] ids = AppWidgetManager.getInstance(context)
+                    .getAppWidgetIds(new ComponentName(context, ScheduleWidget.class));
+            return ids != null && ids.length > 0;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     static void redrawAll(Context context) {
         AppWidgetManager mgr = AppWidgetManager.getInstance(context);
         int[] ids = mgr.getAppWidgetIds(new ComponentName(context, ScheduleWidget.class));
         long next = Long.MAX_VALUE;
-        for (int id : ids) {
-            try {
-                next = Math.min(next, draw(context, mgr, id, 1));
-            } catch (RuntimeException e) {
-                // Чаще всего — лаунчер не принял картинки по размеру: рисуем вдвое меньше.
-                Log.w(TAG, "виджет " + id + ": пробую картинку поменьше", e);
+        Bitmap photo = ids.length > 0 && new Store(context).linked() ? Background.load(context) : null;
+        try {
+            for (int id : ids) {
                 try {
-                    next = Math.min(next, draw(context, mgr, id, 0.25));
-                } catch (Throwable t) {
-                    Log.w(TAG, "не удалось нарисовать виджет " + id, t);
+                    next = Math.min(next, draw(context, mgr, id, 1, photo));
+                } catch (RuntimeException e) {
+                    // Чаще всего — лаунчер не принял картинки по размеру: рисуем вдвое меньше.
+                    Log.w(TAG, "виджет " + id + ": пробую картинку поменьше", e);
+                    try {
+                        next = Math.min(next, draw(context, mgr, id, 0.25, photo));
+                    } catch (Throwable t) {
+                        Log.w(TAG, "не удалось нарисовать виджет " + id, t);
+                    }
                 }
             }
+        } finally {
+            if (photo != null) photo.recycle();
         }
         if (ids.length > 0 && next != Long.MAX_VALUE) schedule(context, next);
     }
@@ -128,7 +148,12 @@ public final class ScheduleWidget extends AppWidgetProvider {
         return new Object[]{s, offline ? WidgetRenderer.Source.CACHE : WidgetRenderer.Source.LIVE};
     }
 
-    private static long draw(Context context, AppWidgetManager mgr, int id, double share) {
+    /** Палитра: на своём фото — белый текст под затемнением, иначе — цвета телефона и рельеф. */
+    static Palette palette(Context context, boolean dark, Bitmap photo) {
+        return photo != null ? Palette.PHOTO : Colors.palette(context, dark);
+    }
+
+    private static long draw(Context context, AppWidgetManager mgr, int id, double share, Bitmap photo) {
         Resources res = context.getResources();
         float density = res.getDisplayMetrics().density;
         Bundle o = mgr.getAppWidgetOptions(id);
@@ -151,7 +176,9 @@ public final class ScheduleWidget extends AppWidgetProvider {
         for (int t = 0; t < 2; t++) {
             boolean dark = t == 1;
             AndroidGfx g = new AndroidGfx(w, h);
-            WidgetRenderer.Result r = WidgetRenderer.render(g, scale, Colors.palette(context, dark), s, src, now, false);
+            Bitmap bg = src == WidgetRenderer.Source.DEMO ? null : photo;
+            if (bg != null) g.drawCover(bg);
+            WidgetRenderer.Result r = WidgetRenderer.render(g, scale, palette(context, dark, bg), s, src, now, false);
             if (Build.VERSION.SDK_INT < 31) g.roundCorners(16 * scale);
             rv.setImageViewBitmap(dark ? R.id.img_dark : R.id.img_light, g.bitmap);
             int timer = dark ? R.id.timer_dark : R.id.timer_light;

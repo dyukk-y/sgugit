@@ -8,7 +8,7 @@ import java.awt.image.BufferedImage;
 
 import org.junit.Test;
 
-/** Рисование: любые размеры и состояния без исключений; картинка детерминирована. */
+/** Рисование: любые размеры и состояния без исключений; рельеф детерминирован. */
 public class RenderTest {
     static final float[][] SIZES = {{110, 110}, {170, 170}, {250, 110}, {360, 170}, {300, 229}, {360, 380}, {420, 600}, {180, 420}};
     static final String[] MOMENTS = {"2026-12-18T06:00", "2026-12-18T09:20", "2026-12-18T10:07", "2026-12-18T14:30",
@@ -78,6 +78,26 @@ public class RenderTest {
         assertEquals(a.getWidth(), b.getWidth());
         for (int y = 0; y < a.getHeight(); y += 7)
             for (int x = 0; x < a.getWidth(); x += 7) assertEquals(a.getRGB(x, y), b.getRGB(x, y));
+    }
+
+    @Test
+    public void photoBackgroundEverySize() {
+        long now = Preview.at("2026-12-18T09:20");
+        java.awt.image.BufferedImage photo = new java.awt.image.BufferedImage(40, 90, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        for (float[] s : SIZES) {
+            AwtGfx g = new AwtGfx(Math.round(s[0] * 2), Math.round(s[1] * 2));
+            g.drawCover(photo);
+            WidgetRenderer.Result r = WidgetRenderer.render(g, 2, Palette.PHOTO, Demo.schedule(now), WidgetRenderer.Source.LIVE, now, false);
+            assertTrue(r.nextRedraw > now);
+        }
+    }
+
+    @Test
+    public void sunIsUpAtNoonInNovosibirsk() {
+        double[] noon = Relief.sunNovosibirsk(Preview.at("2026-06-21T13:00"));
+        double[] night = Relief.sunNovosibirsk(Preview.at("2026-06-21T01:30"));
+        assertTrue(noon[0] > 50);
+        assertTrue(night[0] < 0);
     }
 
     @Test

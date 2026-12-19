@@ -11,6 +11,9 @@
 подключения sgugitbot://link?u=<адрес сервера>&k=<ключ> (android_code); приложение берёт
 его из буфера обмена и ходит за расписанием на тот же /w/<ключ>.
 
+После подключения фон виджета можно заменить своим фото (app/services/widget_bg.py):
+в ответе приходит его версия "bg", само фото — GET /w/bg с тем же ключом.
+
 Ключ — единственный способ получить данные: без бота виджет показывает только пример.
 Человек остановил бота, удалил данные или сбросил ключ — виджет показывает сообщение
 вместо расписания.
@@ -37,10 +40,12 @@ ANDROID_PREVIEW_PATH = ANDROID_DIR / "preview.jpg"
 # Уходит в ответ виджету: приложение само предложит обновиться, если его версия старше.
 ANDROID_VERSION = 3
 ANDROID_VERSION_NAME = "1.2"
+PLACED_HEADER = "X-Widget-Placed"  # «1» — запрос от виджета, который стоит на экране телефона
 KEY_HEADER = "X-Widget-Key"   # ключ в заголовке, а не в адресе: адреса оседают в журналах прокси
 TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{16,64}")
 DAYS_AHEAD = 14          # две недели: хватает, чтобы после выходных и праздников показать следующий учебный день
 SCRIPT_URL = "/w/w.js"   # сам виджет; /w/<ключ> — расписание
+BG_URL = "/w/bg"         # своё фото на фоне виджета, ключ — в заголовке
 COPY_LIMIT = 256         # Telegram: текст кнопки «Скопировать» не длиннее 256 символов
 SCRIPT_MARK = "SgugitScheduleBot"  # по этой строке код проверяет, что скачал виджет, а не страницу ошибки Wi-Fi
 APP_STORE_URL = "https://apps.apple.com/app/scriptable/id1405459188"
@@ -159,5 +164,7 @@ async def payload(repo: Repo, uid: int, now: datetime) -> dict:
         "updated_at": now.astimezone(tu.tz()).isoformat(),
         "hw_pending": hw["active"],
         "apps": {"android": ANDROID_VERSION},
+        # Своё фото на фоне: версия меняется при замене, 0 — рельеф. Само фото — GET /w/bg.
+        "bg": await repo.widget_bg_version(uid),
         "days": [{"date": day, "lessons": lessons} for day, lessons in sorted(days.items())],
     }

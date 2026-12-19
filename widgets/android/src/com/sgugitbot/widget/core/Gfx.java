@@ -3,7 +3,7 @@ package com.sgugitbot.widget.core;
 /**
  * Холст, на котором рисуется виджет. Координаты — в пикселях.
  *
- * Вся раскладка живёт в чистой Java и рисует только через этот интерфейс:
+ * Вся раскладка и рельеф живут в чистой Java и рисуют только через этот интерфейс:
  * на телефоне его реализует android.graphics, в тестах — java.awt. Поэтому то, что
  * проверяют тесты и что видно на картинках предпросмотра, — тот же самый код.
  */
@@ -18,9 +18,19 @@ public interface Gfx {
 
     void fillCircle(float cx, float cy, float r, int argb);
 
+    /** Сетка цветов argb[w*h] растягивается на прямоугольник со сглаживанием. */
+    void drawPixels(int[] argb, int w, int h, float x, float y, float dw, float dh);
+
+    /** Отрезки: xy = x1,y1,x2,y2, … — count отрезков. */
+    void strokeSegments(float[] xy, int count, float width, int argb);
+
+    /** Замкнутый многоугольник по точкам x0,y0,x1,y1,… */
+    void strokePolygon(float[] xy, float width, int argb);
+
     float textWidth(String s, float size, int weight);
 
     void drawText(String s, float x, float baseline, float size, int weight, int argb);
+
 
     /**
      * Обратный отсчёт до момента untilMillis. Телефон ставит сюда живой счётчик

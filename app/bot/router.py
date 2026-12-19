@@ -142,6 +142,11 @@ async def handle_text(ctx: Ctx, text: str, text_html: str | None = None) -> Out:
                 return Out(screen=logic_dean_offices.screen())
             await ctx.repo.clear_state(ctx.uid)
             return await logic_user.start(ctx)
+    if state == "me:wg:bg":
+        # Бот ждал фото для фона, а человек написал текст — значит, он уже о другом:
+        # перестаём ждать фото и отвечаем на текст как обычно.
+        await ctx.repo.clear_state(ctx.uid)
+        state, data = None, {}
     if state:
         if state in BUTTON_STATES:
             return Out()
@@ -213,6 +218,9 @@ async def handle_document(ctx: Ctx, filename: str, blob: bytes, file_id: str | N
     if not ctx.registered and not ctx.is_admin:
         return await logic_user.start(ctx)
     state, data = await ctx.repo.get_state(ctx.uid)
+    if state == "me:wg:bg":
+        from app.bot import logic_widget
+        return await logic_widget.on_photo(ctx, data, blob)
     if state and state.startswith("hw:") and not ctx.verified and not ctx.is_admin:
         if ctx.user.get("fio_status") == "pending":
             prompt = Screen("ФИО уже отправлено на проверку. Раздел откроется после подтверждения.",

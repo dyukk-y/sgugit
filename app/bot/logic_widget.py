@@ -2,7 +2,8 @@
 
 Кнопки: me:wg — выбор телефона; me:wg:ios / me:wg:and — инструкции;
 me:wg:look[:and] — картинка «как выглядит»; me:wg:txt[:and] — код текстом;
-me:wg:new[:y][:and] — новый код; me:wg:apk — файл приложения для Android.
+me:wg:new[:y][:and] — новый код; me:wg:apk — файл приложения для Android;
+me:wg:bg[:and] — фон виджета (своё фото), me:wg:bg:reset[:and] — вернуть рельеф.
 Суффикс :and возвращает человека к экрану Android, без него — к iPhone.
 
 Каждый экран — Rich Message со своей разметкой (шаги — карточками), а text — тот же
@@ -10,8 +11,20 @@ me:wg:new[:y][:and] — новый код; me:wg:apk — файл приложе
 """
 from __future__ import annotations
 
+import asyncio
+import logging
+import time
+
 from app.bot.core import Btn, Ctx, Kb, Out, Screen, danger_btn, nav
-from app.services import format as fm, widget
+from app.services import format as fm, widget, widget_bg, widget_preview
+
+log = logging.getLogger(__name__)
+BG_STATE = "me:wg:bg"
+BG_WAIT = 30 * 60   # фото ждём полчаса после открытия «🖼 Фон виджета», потом — снова по кнопке
+BG_GAP = 3.0        # альбом из нескольких фото: ставим первое, остальные пропускаем
+_last_photo: dict[int, float] = {}
+BG_LATER = ("Когда виджет появится на экране, здесь будет кнопка «🖼 Фон виджета» — можно поставить своё фото "
+            "вместо рельефа. Откройте этот раздел снова через минуту после установки.")
 
 TITLE = "📱 Виджет на телефон"
 PRIVACY = ("🔒 Код личный: по нему виджет узнаёт вас, поэтому не пересылайте его. "
@@ -19,7 +32,7 @@ PRIVACY = ("🔒 Код личный: по нему виджет узнаёт в
 
 
 def _page(title: str, intro: list[str], steps: list[tuple[str, str]] = (), done: str = "",
-          footer: str = "") -> tuple[str, str]:
+          footer: str = "", note: str = "") -> tuple[str, str]:
     """Экран в двух видах: (обычный HTML, разметка Rich Messages)."""
     text = [f"<b>{title}</b>", *intro]
     rich = [f"<p><b>{title}</b></p>", *(f"<p>{p}</p>" for p in intro)]
@@ -29,6 +42,9 @@ def _page(title: str, intro: list[str], steps: list[tuple[str, str]] = (), done:
     if done:
         text.append(done)
         rich.append(f"<blockquote>{done}</blockquote>")
+    if note:
+        text.append(note)
+        rich.append(f"<p>{note}</p>")
     if footer:
         text.append(f"<i>{footer}</i>")
         rich.append(f"<footer><i>{footer}</i></footer>")
@@ -82,14 +98,27 @@ async def ios_screen(ctx: Ctx) -> Screen:
         ("Выберите скрипт",
          "Удерживайте палец на новом виджете → «Изменить виджет» → в строке <b>Script</b> выберите скрипт "
          "из шага 3 (обычно он называется Untitled Script)."),
-    ], done="Готово ✨ Так же виджет ставится на экран блокировки.", footer=PRIVACY)
-    kb: Kb = [[Btn("👀 Как выглядит виджет", "me:wg:look")],
+    ], done="Готово ✨ Так же виджет ставится на экран блокировки.", note=await _note(ctx), footer=PRIVACY)
+    kb: Kb = [await _look_row(ctx, False),
               [Btn("⬇️ Scriptable в App Store", url=widget.APP_STORE_URL)]]
     if len(code) <= widget.COPY_LIMIT:
         kb.append([Btn("📋 Скопировать код", copy=code, style="primary")])
     kb.append([Btn("📄 Код текстом", "me:wg:txt"), Btn("🔄 Новый код", "me:wg:new")])
     kb.append(nav("me:wg"))
     return _screen(page, kb)
+
+
+async def _note(ctx: Ctx) -> str:
+    """Пока виджета нет на экране — подсказка, где потом поменять фон."""
+    return "" if await ctx.repo.widget_placed(ctx.uid) else f"🖼 {BG_LATER}"
+
+
+async def _look_row(ctx: Ctx, android: bool) -> list[Btn]:
+    """«Как выглядит» — всем; «Фон виджета» — только когда виджет уже стоит на экране телефона."""
+    suffix = ":and" if android else ""
+    if await ctx.repo.widget_placed(ctx.uid):
+        return [Btn("👀 Как выглядит", "me:wg:look" + suffix), Btn("🖼 Фон виджета", "me:wg:bg" + suffix)]
+    return [Btn("👀 Как выглядит виджет", "me:wg:look" + suffix)]
 
 
 def _apk_label() -> str:
@@ -113,8 +142,8 @@ async def android_screen(ctx: Ctx) -> Screen:
         ("Добавьте виджет",
          "В приложении нажмите «Добавить виджет на экран» — или удерживайте палец на свободном месте "
          "рабочего стола → «Виджеты» → «Расписание СГУГиТ». Размер — от 2×2 до 4×4."),
-    ], done="Готово ✨ Тёмная тема включается вместе с темой телефона.", footer=PRIVACY)
-    kb: Kb = [[Btn("👀 Как выглядит виджет", "me:wg:look:and")],
+    ], done="Готово ✨ Тёмная тема включается вместе с темой телефона.", note=await _note(ctx), footer=PRIVACY)
+    kb: Kb = [await _look_row(ctx, True),
               [Btn(_apk_label(), "me:wg:apk")]]
     if len(code) <= widget.COPY_LIMIT:
         kb.append([Btn("📋 Скопировать код", copy=code, style="primary")])
@@ -190,7 +219,123 @@ async def _apk(ctx: Ctx) -> Out:
     return Out(file=(widget.APK_NAME, blob, caption), toast="Отправляю файл приложения…")
 
 
+# ── Фон виджета ──────────────────────────────────────────────
+
+def _bg_kb(android: bool, custom: bool) -> Kb:
+    suffix = ":and" if android else ""
+    kb: Kb = [[Btn("🗺 Вернуть рельеф", "me:wg:bg:reset" + suffix)]] if custom else []
+    kb.append(nav("me:wg:and" if android else "me:wg:ios"))
+    return kb
+
+
+async def _showcase(ctx: Ctx, jpeg: bytes) -> bytes | None:
+    """Картинка «так будут выглядеть виджеты» с настоящим расписанием человека."""
+    try:
+        data = await widget.payload(ctx.repo, ctx.uid, ctx.now)
+        return await asyncio.to_thread(widget_preview.showcase, jpeg, data, ctx.now)
+    except Exception:
+        log.exception("превью фона виджета не получилось")
+        return None
+
+
+NOT_PLACED = "Фон меняется после установки: сначала добавьте виджет на экран по инструкции"
+
+
+def _wait(ctx: Ctx, android: bool) -> dict:
+    return {"state": BG_STATE, "state_data": {"and": android, "at": int(ctx.now.timestamp())}}
+
+
+async def _bg_screen(ctx: Ctx, android: bool) -> Out:
+    if not await ctx.repo.widget_placed(ctx.uid):
+        return Out(toast=NOT_PLACED, alert=True)
+    state = _wait(ctx, android)
+    phone = "телефоне" if android else "iPhone"
+    jpeg = await ctx.repo.widget_bg(ctx.uid)
+    if jpeg is None:
+        text = ("<b>🖼 Фон виджета</b>\n"
+                "Сейчас на фоне геодезический рельеф: горизонтали и отмывка, днём и ночью свой свет.\n\n"
+                "Пришлите сюда любое фото — бот сразу покажет, как с ним будут выглядеть виджеты, "
+                f"и поставит его фоном на {phone}.")
+        preview = widget.ANDROID_PREVIEW_PATH if android else widget.PREVIEW_PATH
+        return Out(screen=Screen(text, _bg_kb(android, False), photo_path=str(preview)), **state)
+    text = ("<b>🖼 Фон виджета</b>\n"
+            "Сейчас на фоне ваше фото — так выглядят виджеты.\n\n"
+            "Чтобы заменить, пришлите другое фото. Чтобы вернуть геодезический рельеф, нажмите кнопку ниже.")
+    image = await _showcase(ctx, jpeg)
+    return Out(screen=Screen(text, _bg_kb(android, True), photo_bytes=image), **state)
+
+
+async def _bg_reset(ctx: Ctx, android: bool) -> Out:
+    done = "Готово: на фоне снова рельеф. Виджет обновится в течение получаса."
+    if await ctx.repo.widget_bg_version(ctx.uid) == 0:
+        done = "На фоне и так рельеф."
+    else:
+        await ctx.repo.clear_widget_bg(ctx.uid)
+        await ctx.repo.audit(ctx.uid, "widget_bg_reset", "android" if android else "ios")
+    if not await ctx.repo.widget_placed(ctx.uid):
+        return Out(screen=await platform_screen(ctx, android), toast=done, clear_state=True)
+    out = await _bg_screen(ctx, android)
+    out.toast = done
+    return out
+
+
+def _too_soon(uid: int) -> bool:
+    """Несколько фото подряд (альбом): ставим первое, остальные в ближайшие секунды пропускаем."""
+    now = time.monotonic()
+    if len(_last_photo) > 1000:
+        for k in [k for k, t in _last_photo.items() if now - t > BG_GAP]:
+            _last_photo.pop(k, None)
+    last = _last_photo.get(uid)
+    if last is not None and now - last < BG_GAP:
+        return True
+    _last_photo[uid] = now
+    return False
+
+
+async def on_photo(ctx: Ctx, data: dict | None, blob: bytes) -> Out:
+    """Фото, присланное на экране «🖼 Фон виджета»."""
+    data = data if isinstance(data, dict) else {}
+    android = bool(data.get("and"))
+    back = "me:wg:and" if android else "me:wg:ios"
+    blocked = unavailable(ctx)
+    if blocked:
+        return Out(screen=Screen(blocked.toast or "Виджет сейчас недоступен."), clear_state=True)
+    if not await ctx.repo.widget_placed(ctx.uid):
+        return Out(screen=Screen(f"{NOT_PLACED}.", [nav(back)]), clear_state=True)
+    try:
+        opened = int(data.get("at") or 0)
+    except (TypeError, ValueError):
+        opened = 0
+    if not 0 <= int(ctx.now.timestamp()) - opened <= BG_WAIT:
+        return Out(screen=Screen("Чтобы поменять фон виджета, откройте «🖼 Фон виджета» и пришлите фото ещё раз.",
+                                 [[Btn("🖼 Фон виджета", "me:wg:bg" + (":and" if android else ""))], nav(back)]),
+                   clear_state=True)
+    state = _wait(ctx, android)
+    try:
+        jpeg = await asyncio.to_thread(widget_bg.prepare, blob)
+    except widget_bg.BadImage as e:
+        return Out(screen=Screen(f"⚠️ {e}", _bg_kb(android, await ctx.repo.widget_bg_version(ctx.uid) > 0)),
+                   **state)
+    if _too_soon(ctx.uid):
+        return Out()
+    await ctx.repo.set_widget_bg(ctx.uid, jpeg)
+    await ctx.repo.audit(ctx.uid, "widget_bg_set", f"{len(jpeg)} B")
+    text = ("<b>✅ Фон поставлен</b>\n"
+            "Так будут выглядеть виджеты — с вашим расписанием. Телефон подхватит фон "
+            "при следующем обновлении виджета, обычно в течение получаса.\n\n"
+            "Не нравится — пришлите другое фото или верните рельеф.")
+    image = await _showcase(ctx, jpeg)
+    return Out(screen=Screen(text, _bg_kb(android, True), photo_bytes=image), **state)
+
+
 async def handle(ctx: Ctx, parts: list[str]) -> Out:
+    out = await _handle(ctx, parts)
+    if out.state is None and not (parts and parts[0] == "bg"):
+        out.clear_state = True  # ушли с экрана «🖼 Фон виджета» — фото больше не ждём
+    return out
+
+
+async def _handle(ctx: Ctx, parts: list[str]) -> Out:
     blocked = unavailable(ctx)
     if blocked:
         return blocked
@@ -206,6 +351,10 @@ async def handle(ctx: Ctx, parts: list[str]) -> Out:
         return Out(screen=await _code_text(ctx, android))
     if act == "new":
         return await _new_code(ctx, android, len(parts) > 1 and parts[1] == "y")
+    if act == "bg":
+        if len(parts) > 1 and parts[1] == "reset":
+            return await _bg_reset(ctx, android)
+        return await _bg_screen(ctx, android)
     return Out(screen=choice_screen())
 
 

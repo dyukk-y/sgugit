@@ -208,6 +208,11 @@
                     style="@style/StepText"
                     android:layout_marginTop="20dp"
                     android:text="@string/step3_text" />
+                <TextView
+                    android:id="@+id/bg_hint"
+                    style="@style/Note"
+                    android:layout_marginTop="16dp"
+                    android:text="@string/bg_later" />
                 <Button android:id="@+id/refresh" style="@style/Btn.Tonal" android:text="@string/refresh" />
                 <Button android:id="@+id/unlink" style="@style/Btn.Quiet" android:layout_marginTop="4dp" android:text="@string/unlink" />
             </LinearLayout>

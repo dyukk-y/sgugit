@@ -12,6 +12,7 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -23,6 +24,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.sgugitbot.widget.core.Pairing;
+import com.sgugitbot.widget.core.Palette;
 import com.sgugitbot.widget.core.Schedule;
 import com.sgugitbot.widget.core.WidgetRenderer;
 
@@ -148,6 +150,7 @@ public final class MainActivity extends Activity {
         findViewById(R.id.update).setVisibility(outdated ? View.VISIBLE : View.GONE);
         if (linked) {
             bindRows();
+            ((TextView) findViewById(R.id.bg_hint)).setText(ScheduleWidget.placed(this) ? R.string.bg_ready : R.string.bg_later);
         } else {
             updateClipHint();
         }
@@ -205,7 +208,13 @@ public final class MainActivity extends Activity {
         // Ширина — как у карточки на экране (в пределах среднего виджета), высота — 2 ряда рабочего стола.
         float wDp = iv.getWidth() > 0 ? Math.max(260, Math.min(420, iv.getWidth() / density)) : 340, hDp = 160;
         AndroidGfx g = new AndroidGfx(Math.round(wDp * density), Math.round(hDp * density));
-        WidgetRenderer.Result r = WidgetRenderer.render(g, density, Colors.palette(this, isDark()), s, src, now, false);
+        Bitmap photo = src == WidgetRenderer.Source.DEMO ? null : Background.load(this);
+        Palette palette = ScheduleWidget.palette(this, isDark(), photo);
+        if (photo != null) {
+            g.drawCover(photo);
+            photo.recycle();
+        }
+        WidgetRenderer.Result r = WidgetRenderer.render(g, density, palette, s, src, now, false);
         iv.setImageBitmap(g.bitmap);
         iv.setContentDescription(r.description);
     }

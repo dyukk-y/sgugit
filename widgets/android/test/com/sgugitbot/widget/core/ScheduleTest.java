@@ -40,6 +40,15 @@ public class ScheduleTest {
     }
 
     @Test
+    public void backgroundVersion() throws Exception {
+        assertEquals(0, Schedule.parse(PAYLOAD).bg);                          // нет поля — рельеф
+        String with = PAYLOAD.replace("\"hw_pending\":3,", "\"hw_pending\":3,\"bg\":1766000000123,");
+        assertEquals(1766000000123L, Schedule.parse(with).bg);
+        assertEquals(0, Schedule.parse(with.replace("1766000000123", "-5")).bg);
+        assertEquals(0, Schedule.parse(with.replace("1766000000123", "\"мусор\"")).bg);
+    }
+
+    @Test
     public void message() throws Exception {
         Schedule s = Schedule.parse("{\"v\":1,\"message\":{\"title\":\"Код больше не действует\",\"text\":\"Откройте бота\"}}");
         assertTrue(s.isMessage());
