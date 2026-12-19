@@ -34,7 +34,11 @@ class FakeBot:
         if self.fail.get(chat_id): raise self.fail[chat_id]
         self.n += 1; self._rec("send", chat_id=chat_id, text=text, markup=reply_markup, reply=reply_parameters)
         return Message(message_id=self.n, chat=NS(id=chat_id))
-    async def edit_message_text(self, text, chat_id, message_id, reply_markup=None, parse_mode="HTML"):
+    async def send_rich_message(self, chat_id, rich_message, **kwargs):
+        # Как у клиента без «богатых» сообщений: бот должен откатиться на обычный текст.
+        raise TelegramBadRequest("rich messages are not supported")
+    async def edit_message_text(self, text=None, chat_id=None, message_id=None, reply_markup=None, parse_mode="HTML", rich_message=None):
+        if rich_message is not None: raise TelegramBadRequest("rich messages are not supported")
         if self.fail.get("edit"): raise TelegramBadRequest(self.fail["edit"])
         self._rec("edit", chat_id=chat_id, message_id=message_id, text=text, markup=reply_markup)
     async def delete_message(self, chat_id, message_id): self._rec("delete", chat_id=chat_id, message_id=message_id)
@@ -42,25 +46,26 @@ class FakeBot:
     async def download(self, doc, destination): destination.write(doc.content)
     async def get_chat_member(self, chat_id, uid): return NS(status="administrator" if uid == 77 else "member")
 
-def user(uid): return NS(id=uid, username=f"u{uid}", full_name=f"User {uid}", is_bot=False)
+def user(uid): return NS(id=uid, username=f"u{uid}", first_name="User", last_name=str(uid), full_name=f"User {uid}", is_bot=False)
 
 def msg(bot, uid, text=None, chat_id=None, ctype="private", mid=1, document=None, reply_to=None, title="Чат"):
     m = Message(message_id=mid, from_user=user(uid), chat=NS(id=chat_id or uid, type=ctype, title=title), text=text,
                 document=document, reply_to_message=reply_to)
     async def delete(): bot._rec("udelete", mid=mid)
     async def answer(t, reply_markup=None): bot._rec("answer", text=t)
-    async def reply(t, parse_mode="HTML"): bot._rec("reply", text=t, to=mid); return Message(message_id=bot.n + 1, chat=m.chat)
+    async def reply(t, parse_mode="HTML", reply_markup=None): bot._rec("reply", text=t, to=mid); return Message(message_id=bot.n + 1, chat=m.chat)
+    async def reply_rich(rich_message, **k): raise TelegramBadRequest("rich messages are not supported")
     async def edit_text(t, reply_markup=None): bot._rec("medit", text=t)
-    m.delete, m.answer, m.reply, m.edit_text = delete, answer, reply, edit_text
+    m.delete, m.answer, m.reply, m.reply_rich, m.edit_text = delete, answer, reply, reply_rich, edit_text
     return m
 
 def handler(router, kind, name): return next(f for f, _ in router.handlers[kind] if f.__name__ == name)
 
-@unittest.skipIf(REAL, "тест рассчитан на заглушку aiogram")
+@unittest.skipIf(REAL, "идёт на заглушке aiogram в test_stub_layer")
 class T(unittest.TestCase):
     def test_private_and_callbacks(self):
         async def go():
-            db = Database("sqlite:///:memory:"); await db.connect(); await migrate(db); repo = Repo(db); await repo.load_settings()
+            db = Database("sqlite:///:memory:"); await db.connect(); await migrate(db); repo = Repo(db); await repo.load_settings(); await repo.set_setting("consent_required", "0")
             d1 = tu.iso(tu.today() + timedelta(days=1))
             async def fetch(): return [LessonRec("ИС-11", d1, 1, "08:30", "10:05", "Математика", "Иванов И. И.", "310", "лекция")]
             sync = SyncService(repo, fetch); await sync.run_once()
@@ -79,6 +84,9 @@ class T(unittest.TestCase):
             g = (await repo.search_groups("ис11"))[0]
             await text(msg(bot, 100, "ис-11", mid=4)); self.assertIn("r:g:", str([b.callback_data for row in bot.of("edit")[-1]["markup"].inline_keyboard for b in row]))
             await cb(CallbackQuery(id="1", data=f"r:g:{g['id']}", from_user=user(100), message=msg(bot, 100, mid=1001), answer=ans))
+            self.assertIn("Главное меню", bot.of("edit")[-1]["text"])   # после группы — сразу меню, ФИО по желанию
+            answered.clear()
+            await cb(CallbackQuery(id="1b", data="r:redo", from_user=user(100), message=msg(bot, 100, mid=1001), answer=ans))
             answered.clear()
             await text(msg(bot, 100, "Смирнова Анна Сергеевна", mid=5))
             await cb(CallbackQuery(id="2", data="r:ok", from_user=user(100), message=msg(bot, 100, mid=1001), answer=ans))
@@ -93,11 +101,11 @@ class T(unittest.TestCase):
             await text(msg(bot, 100, "какие завтра пары", mid=8)); self.assertEqual(len(bot.of("send")), n_send)   # «не изменено» не плодит сообщений
             bot.fail.pop("edit")
             # скрытая админ-команда у студента ведёт себя как обычный текст
-            n = len(bot.calls); await cmd(msg(bot, 100, "/admin", mid=9)); self.assertNotIn("Админ-панель", str(bot.calls[n:]))
+            n = len(bot.calls); await cmd(msg(bot, 100, "/admin", mid=9)); self.assertNotIn("Панель управления", str(bot.calls[n:]))
             # стикер и прочее удаляются
             await other(msg(bot, 100, None, mid=10)); self.assertEqual(bot.of("udelete")[-1]["mid"], 10)
             # админ: бэкап файлом, уведомления через очередь
-            await cmd(msg(bot, 1, "/start", mid=20)); await cmd(msg(bot, 1, "/admin", mid=21)); self.assertIn("Админ-панель", bot.of("edit")[-1]["text"] if bot.of("edit") else "")
+            await cmd(msg(bot, 1, "/start", mid=20)); await cmd(msg(bot, 1, "/admin", mid=21)); self.assertIn("Панель управления", bot.of("edit")[-1]["text"] if bot.of("edit") else "")
             await cb(CallbackQuery(id="4", data="ad:bkn", from_user=user(1), message=msg(bot, 1, mid=1002), answer=ans)); self.assertTrue(bot.of("doc")[-1]["name"].endswith(".json.gz"))
             await cb(CallbackQuery(id="5", data="ad:bc", from_user=user(1), message=msg(bot, 1, mid=1002), answer=ans))
             await cb(CallbackQuery(id="6", data="ad:bca:all", from_user=user(1), message=msg(bot, 1, mid=1002), answer=ans))
@@ -113,7 +121,7 @@ class T(unittest.TestCase):
 
     def test_import_file_and_throttle(self):
         async def go():
-            db = Database("sqlite:///:memory:"); await db.connect(); await migrate(db); repo = Repo(db); await repo.load_settings()
+            db = Database("sqlite:///:memory:"); await db.connect(); await migrate(db); repo = Repo(db); await repo.load_settings(); await repo.set_setting("consent_required", "0")
             async def fetch(): return []
             sync = SyncService(repo, fetch); bot = FakeBot(); cfg = Settings(*CFG_ARGS)
             app = tg.App(bot=bot, repo=repo, cfg=cfg, sender=tg.Sender(bot, repo), services={"sync": sync}, username="b")
@@ -146,7 +154,7 @@ class T(unittest.TestCase):
 
     def test_groups(self):
         async def go():
-            db = Database("sqlite:///:memory:"); await db.connect(); await migrate(db); repo = Repo(db); await repo.load_settings()
+            db = Database("sqlite:///:memory:"); await db.connect(); await migrate(db); repo = Repo(db); await repo.load_settings(); await repo.set_setting("consent_required", "0")
             d1 = tu.iso(tu.today() + timedelta(days=1))
             await repo.apply_lessons([LessonRec("ИС-11", d1, 1, "10:15", "11:50", "Маркшейдерско-геодезические приборы", "Крылов А. А.", "215", "практика")], manual=False)
             await repo.replace_directory([{"name": "Крылов Андрей Андреевич", "unit": "Кафедра геодезии", "url": ""}], [{"name": "Кафедра геодезии", "room": "каб. 215", "url": ""}])
@@ -169,7 +177,7 @@ class T(unittest.TestCase):
             await gcmd(msg(bot, 51, "/help", chat_id=-100, ctype="supergroup", mid=4))
             self.assertIn("/tomorrow", bot.of("reply")[-1]["text"])
             await gcmd(msg(bot, 51, "/schedule", chat_id=-100, ctype="supergroup", mid=4))
-            self.assertIn("Воскресенье", bot.of("reply")[-1]["text"])
+            self.assertIn(tu.DAYS_FULL[tu.today().weekday()], bot.of("reply")[-1]["text"])   # /schedule = сегодня
             await gcmd(msg(bot, 51, "/homework", chat_id=-100, ctype="supergroup", mid=4))
             self.assertIn("заданий", bot.of("reply")[-1]["text"].lower())
             await repo.update_chat(-100, autodelete_min=0)
@@ -181,8 +189,8 @@ class T(unittest.TestCase):
             await gtext(msg(bot, 51, "@sgugit_bot где найти препода Крылова", chat_id=-100, ctype="supergroup", mid=9)); self.assertIn("Кафедра геодезии", bot.of("reply")[-1]["text"])
             # настройки чата: чужой запрещено, tg-админ можно
             async def ans(text=None, show_alert=False): bot._rec("answer", text=text)
-            await gcmd(msg(bot, 52, "/settings", chat_id=-100, ctype="supergroup", mid=10)); self.assertIn("доступны добавившему", bot.of("reply")[-1]["text"])
-            await gcmd(msg(bot, 77, "/settings", chat_id=-100, ctype="supergroup", mid=11)); self.assertIn("Настройки чата", bot.of("answer")[-1]["text"])
+            await gcmd(msg(bot, 52, "/settings", chat_id=-100, ctype="supergroup", mid=10)); self.assertIn("пользователю, который добавил бота", bot.of("reply")[-1]["text"])
+            await gcmd(msg(bot, 77, "/settings", chat_id=-100, ctype="supergroup", mid=11)); self.assertIn("Настройки чата", bot.of("send")[-1]["text"])
             await chat_cb(CallbackQuery(id="1", data="cs:-100:sm", from_user=user(52), message=msg(bot, 52, chat_id=-100, ctype="supergroup"), answer=ans))
             self.assertEqual((await repo.get_chat(-100))["smart_mode"], "mention")
             for _ in range(2): await chat_cb(CallbackQuery(id="2", data="cs:-100:sm", from_user=user(77), message=msg(bot, 77, chat_id=-100, ctype="supergroup"), answer=ans))

@@ -24,3 +24,4 @@ class Router:
         self.handlers = {}
         self.message = _Observer(self.handlers, "message"); self.callback_query = _Observer(self.handlers, "callback_query")
         self.my_chat_member = _Observer(self.handlers, "my_chat_member")
+        self.inline_query = _Observer(self.handlers, "inline_query")

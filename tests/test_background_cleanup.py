@@ -1,6 +1,7 @@
 import unittest
 
 from aiogram.exceptions import TelegramAPIError
+from aiogram.methods import DeleteMessage, UnpinChatMessage
 
 from app.bot import background
 from app.db.core import Database
@@ -9,8 +10,11 @@ from app.db.schema import migrate
 
 
 class TemporaryTelegramError(TelegramAPIError):
-    def __init__(self):
-        Exception.__init__(self, "temporary Telegram failure")
+    """Временная ошибка Telegram — настоящая, с методом и текстом, как её создаёт aiogram:
+    бот пишет такие ошибки в журнал, и без этих полей падало бы само логирование."""
+
+    def __init__(self, method):
+        super().__init__(method=method, message="temporary Telegram failure")
 
 
 class FakeBot:
@@ -20,11 +24,11 @@ class FakeBot:
 
     async def delete_message(self, chat_id, message_id):
         if self.fail_delete:
-            raise TemporaryTelegramError()
+            raise TemporaryTelegramError(DeleteMessage(chat_id=chat_id, message_id=message_id))
 
     async def unpin_chat_message(self, chat_id, message_id):
         if self.fail_unpin:
-            raise TemporaryTelegramError()
+            raise TemporaryTelegramError(UnpinChatMessage(chat_id=chat_id, message_id=message_id))
 
 
 class FakeApp:

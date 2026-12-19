@@ -134,7 +134,7 @@ class Screens(unittest.TestCase):
         asyncio.run(go())
 
 
-@unittest.skipIf(REAL, "тест рассчитан на заглушку aiogram")
+@unittest.skipIf(REAL, "идёт на заглушке aiogram в test_stub_layer")
 class TgLayer(unittest.TestCase):
     def test_mobile_rows(self):
         from app.bot import tg
@@ -172,6 +172,7 @@ class TgLayer(unittest.TestCase):
         from app.bot import tg
         async def go():
             db, r = await make_repo()
+            await r.set_setting("consent_required", "0")   # проверяем блокировку действий, а не экран согласия
             app = tg.App(bot=NS(), repo=r, cfg=CFG, sender=None, services={}, username="b")
             tg.LOCK_WAIT_SEC = 0.2
             await app.locks[1].acquire()  # «зависшее» предыдущее действие
@@ -179,7 +180,7 @@ class TgLayer(unittest.TestCase):
             self.assertIn("ещё выполняется", out.screen.text)
             app.locks[1].release()
             out = await tg.run_process(app, NS(id=1, username="a", full_name="A"), command="admin")
-            self.assertIn("Админ-панель", out.screen.text)
+            self.assertIn("Панель управления", out.screen.text)
             await db.close()
         asyncio.run(go())
 
@@ -194,6 +195,7 @@ class TgLayer(unittest.TestCase):
                 if self.fail_edit: raise TelegramBadRequest("message to edit not found")
                 self.edits.append((message_id, media.caption))
             async def send_message(self, chat_id, text, reply_markup=None, parse_mode="HTML"): self.n += 1; return NS(message_id=self.n)
+            async def send_rich_message(self, chat_id, rich_message, **kwargs): raise TelegramBadRequest("rich messages are not supported")
             async def pin_chat_message(self, chat_id, message_id, disable_notification=False): self.pins.append((chat_id, message_id, disable_notification))
             async def unpin_chat_message(self, chat_id, message_id=None): self.pins.append(("unpin", chat_id, message_id))
         async def go():
