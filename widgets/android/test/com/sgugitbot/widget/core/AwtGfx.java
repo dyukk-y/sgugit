@@ -2,14 +2,11 @@ package com.sgugitbot.widget.core;
 
 import javax.imageio.ImageIO;
 import java.awt.AlphaComposite;
-import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.geom.Ellipse2D;
-import java.awt.geom.Line2D;
-import java.awt.geom.Path2D;
 import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.File;
@@ -21,7 +18,6 @@ public final class AwtGfx implements Gfx {
     public final BufferedImage img;
     private final Graphics2D g;
     private static final Map<Integer, Font> FONTS = new HashMap<Integer, Font>();
-    private static BufferedImage avatar;
 
     public AwtGfx(int w, int h) {
         img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
@@ -66,35 +62,6 @@ public final class AwtGfx implements Gfx {
         g.fill(new Ellipse2D.Float(cx - r, cy - r, 2 * r, 2 * r));
     }
 
-    @Override public void drawPixels(int[] argb, int w, int h, float x, float y, float dw, float dh) {
-        BufferedImage b = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-        b.setRGB(0, 0, w, h, argb, 0, w);
-        Graphics2D g2 = (Graphics2D) g.create();
-        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-        g2.drawImage(b, Math.round(x), Math.round(y), Math.round(dw), Math.round(dh), null);
-        g2.dispose();
-    }
-
-    @Override public void strokeSegments(float[] xy, int count, float width, int argb) {
-        g.setColor(c(argb));
-        g.setStroke(new BasicStroke(width, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-        Path2D.Float p = new Path2D.Float();
-        for (int i = 0; i < count; i++) {
-            p.append(new Line2D.Float(xy[i * 4], xy[i * 4 + 1], xy[i * 4 + 2], xy[i * 4 + 3]), false);
-        }
-        g.draw(p);
-    }
-
-    @Override public void strokePolygon(float[] xy, float width, int argb) {
-        Path2D.Float p = new Path2D.Float();
-        p.moveTo(xy[0], xy[1]);
-        for (int i = 2; i < xy.length; i += 2) p.lineTo(xy[i], xy[i + 1]);
-        p.closePath();
-        g.setColor(c(argb));
-        g.setStroke(new BasicStroke(width, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-        g.draw(p);
-    }
-
     @Override public float textWidth(String s, float size, int weight) {
         g.setFont(font(weight).deriveFont(size));
         return (float) g.getFontMetrics().getStringBounds(s, g).getWidth();
@@ -104,20 +71,6 @@ public final class AwtGfx implements Gfx {
         g.setFont(font(weight).deriveFont(size));
         g.setColor(c(argb));
         g.drawString(s, x, baseline);
-    }
-
-    @Override public void drawAvatar(float x, float y, float d) {
-        try {
-            if (avatar == null) avatar = ImageIO.read(new File(System.getProperty("avatar", "res/drawable-nodpi/bot_avatar.jpg")));
-        } catch (Exception e) {
-            avatar = null;
-        }
-        if (avatar == null) { fillCircle(x + d / 2, y + d / 2, d / 2, 0xFF888888); return; }
-        Graphics2D g2 = (Graphics2D) g.create();
-        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-        g2.setClip(new Ellipse2D.Float(x, y, d, d));
-        g2.drawImage(avatar, Math.round(x), Math.round(y), Math.round(d), Math.round(d), null);
-        g2.dispose();
     }
 
     @Override public void drawTimer(long until, long now, float x, float baseline, float size, int weight, int argb) {

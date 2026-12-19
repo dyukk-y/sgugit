@@ -1,16 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Запасные цвета до Android 12. С Android 12 их заменяет системная палитра (values-v31). -->
 <resources>
-    <!-- Бумага топокарты, тушь и коричневый горизонталей — как на виджете. -->
-    <color name="bg">#FBFAF5</color>
-    <color name="card">#FFFFFF</color>
-    <color name="line">#1F1D1B17</color>
-    <color name="ink">#1D1B17</color>
-    <color name="ink2">#57524A</color>
-    <color name="ink3">#8C857A</color>
-    <color name="brand">#8A4B1C</color>
-    <color name="on_brand">#FFFFFF</color>
-    <color name="red">#C2361B</color>
-    <color name="green">#3D7A35</color>
-    <color name="hint_bg">#F3EBDD</color>
-    <color name="ic_bg">#FBFAF5</color>
+    <color name="bg">#F7F8F8</color>
+    <color name="surface">#ECEEEF</color>
+    <color name="ink">#15171A</color>
+    <color name="ink2">#4A4F57</color>
+    <color name="ink3">#80868F</color>
+    <color name="accent">#0A7350</color>
+    <color name="on_accent">#FFFFFF</color>
+    <color name="tonal">#D5ECE1</color>
+    <color name="on_tonal">#05402D</color>
+    <color name="red">#C8341A</color>
+    <color name="line">#1F15171A</color>
+    <color name="widget_bg">#FFFFFF</color>
+    <color name="ic_bg">#0A7350</color>
 </resources>

@@ -8,7 +8,7 @@ import java.awt.image.BufferedImage;
 
 import org.junit.Test;
 
-/** Рисование: любые размеры и состояния без исключений; рельеф детерминирован. */
+/** Рисование: любые размеры и состояния без исключений; картинка детерминирована. */
 public class RenderTest {
     static final float[][] SIZES = {{110, 110}, {170, 170}, {250, 110}, {360, 170}, {300, 229}, {360, 380}, {420, 600}, {180, 420}};
     static final String[] MOMENTS = {"2026-12-18T06:00", "2026-12-18T09:20", "2026-12-18T10:07", "2026-12-18T14:30",
@@ -71,7 +71,7 @@ public class RenderTest {
     }
 
     @Test
-    public void reliefIsDeterministic() {
+    public void sameInputSamePicture() {
         long now = Preview.at("2026-12-18T09:20");
         BufferedImage a = Preview.widget(170, 170, false, Demo.schedule(now), WidgetRenderer.Source.DEMO, now);
         BufferedImage b = Preview.widget(170, 170, false, Demo.schedule(now), WidgetRenderer.Source.DEMO, now);
@@ -87,11 +87,4 @@ public class RenderTest {
         assertEquals(WidgetRenderer.Size.LARGE, WidgetRenderer.sizeFor(360, 380));
     }
 
-    @Test
-    public void sunIsUpAtNoonInNovosibirsk() {
-        double[] noon = Relief.sunNovosibirsk(Preview.at("2026-06-21T13:00"));
-        double[] night = Relief.sunNovosibirsk(Preview.at("2026-06-21T01:30"));
-        assertTrue(noon[0] > 50);
-        assertTrue(night[0] < 0);
-    }
 }

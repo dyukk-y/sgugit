@@ -8,8 +8,6 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.Resources;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -20,7 +18,6 @@ import android.view.View;
 import android.widget.RemoteViews;
 
 import com.sgugitbot.widget.core.Demo;
-import com.sgugitbot.widget.core.Palette;
 import com.sgugitbot.widget.core.Schedule;
 import com.sgugitbot.widget.core.WidgetRenderer;
 
@@ -148,14 +145,13 @@ public final class ScheduleWidget extends AppWidgetProvider {
         Object[] d = data(context, now);
         Schedule s = (Schedule) d[0];
         WidgetRenderer.Source src = (WidgetRenderer.Source) d[1];
-        Bitmap avatar = BitmapFactory.decodeResource(res, R.drawable.bot_avatar);
 
         RemoteViews rv = new RemoteViews(context.getPackageName(), R.layout.widget);
         WidgetRenderer.Result light = null;
         for (int t = 0; t < 2; t++) {
             boolean dark = t == 1;
-            AndroidGfx g = new AndroidGfx(w, h, avatar);
-            WidgetRenderer.Result r = WidgetRenderer.render(g, scale, Palette.of(dark), s, src, now, false);
+            AndroidGfx g = new AndroidGfx(w, h);
+            WidgetRenderer.Result r = WidgetRenderer.render(g, scale, Colors.palette(context, dark), s, src, now, false);
             if (Build.VERSION.SDK_INT < 31) g.roundCorners(16 * scale);
             rv.setImageViewBitmap(dark ? R.id.img_dark : R.id.img_light, g.bitmap);
             int timer = dark ? R.id.timer_dark : R.id.timer_light;

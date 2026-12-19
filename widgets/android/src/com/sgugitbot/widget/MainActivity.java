@@ -12,8 +12,6 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.res.Configuration;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -25,8 +23,6 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.sgugitbot.widget.core.Pairing;
-import com.sgugitbot.widget.core.Palette;
-import com.sgugitbot.widget.core.Relief;
 import com.sgugitbot.widget.core.Schedule;
 import com.sgugitbot.widget.core.WidgetRenderer;
 
@@ -44,7 +40,6 @@ public final class MainActivity extends Activity {
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private Store store;
-    private Bitmap avatar;
     private boolean busy;
 
     private final Runnable tick = new Runnable() {
@@ -60,7 +55,6 @@ public final class MainActivity extends Activity {
         super.onCreate(saved);
         setContentView(R.layout.activity_main);
         store = new Store(this);
-        avatar = BitmapFactory.decodeResource(getResources(), R.drawable.bot_avatar);
 
         // Лаунчер открыл нас при добавлении виджета: сразу соглашаемся, иначе он уберёт виджет.
         Intent in = getIntent();
@@ -125,7 +119,6 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        drawHeader();
         bind();
         ui.removeCallbacks(tick);
         ui.post(tick);
@@ -154,30 +147,32 @@ public final class MainActivity extends Activity {
         boolean outdated = cached != null && cached.androidVersion > BuildInfo.VERSION_CODE;
         findViewById(R.id.update).setVisibility(outdated ? View.VISIBLE : View.GONE);
         if (linked) {
-            ((TextView) findViewById(R.id.status)).setText(statusText());
+            bindRows();
         } else {
             updateClipHint();
         }
         renderPreview();
     }
 
-    private String statusText() {
-        StringBuilder sb = new StringBuilder();
+    /** Сведения о подключении: группа, когда обновлено, сервер; отдельной строкой — если обновиться не удалось. */
+    private void bindRows() {
         long now = System.currentTimeMillis();
         Schedule s = store.cached(now);
-        if (s != null && !s.isMessage() && !s.group.isEmpty()) sb.append("Группа ").append(s.group).append(". ");
+        String group = s != null && !s.isMessage() ? s.group : "";
+        findViewById(R.id.row_group).setVisibility(group.isEmpty() ? View.GONE : View.VISIBLE);
+        ((TextView) findViewById(R.id.group)).setText(group);
         long at = store.fetchedAt();
+        String updated;
         if (at > 0) {
             boolean today = Instant.ofEpochMilli(at).atZone(Schedule.ZONE).toLocalDate()
                     .equals(Instant.ofEpochMilli(now).atZone(Schedule.ZONE).toLocalDate());
-            sb.append("Обновлено ").append(today ? "в " + HM.format(Instant.ofEpochMilli(at)) : DHM.format(Instant.ofEpochMilli(at)))
-                    .append(". ");
+            updated = today ? "сегодня в " + HM.format(Instant.ofEpochMilli(at)) : DHM.format(Instant.ofEpochMilli(at));
         } else {
-            sb.append("Расписание ещё не загружено. ");
+            updated = getString(R.string.not_loaded);
         }
-        if (store.failedAt() > at) sb.append("Последняя попытка обновиться не удалась — проверьте интернет. ");
-        sb.append("Сервер: ").append(host(store.base())).append('.');
-        return sb.toString();
+        ((TextView) findViewById(R.id.updated)).setText(updated);
+        ((TextView) findViewById(R.id.server)).setText(host(store.base()));
+        findViewById(R.id.failed).setVisibility(store.failedAt() > at ? View.VISIBLE : View.GONE);
     }
 
     private static String host(String base) {
@@ -189,35 +184,6 @@ public final class MainActivity extends Activity {
     }
 
     // ── Картинки ─────────────────────────────────────────────────────────
-
-    /** Шапка — та же топокарта, что на виджете, с пунктом ГГС; меняется со временем суток. */
-    private void drawHeader() {
-        final ImageView iv = findViewById(R.id.relief);
-        iv.post(new Runnable() {
-            @Override
-            public void run() {
-                int w = iv.getWidth(), h = iv.getHeight();
-                if (w <= 0 || h <= 0) return;
-                float density = getResources().getDisplayMetrics().density;
-                float scale = Math.min(density, (float) Math.sqrt(1_200_000.0 / (w * (double) h) * density * density));
-                int bw = Math.round(w / density * scale), bh = Math.round(h / density * scale);
-                AndroidGfx g = new AndroidGfx(bw, bh, avatar);
-                Palette p = Palette.of(isDark());
-                Relief.draw(g, p, w / density, h / density, scale, "sgugit-app", 0.82f, 0.38f, true, System.currentTimeMillis());
-                // Низ шапки растворяется в фоне экрана, под заголовком карта спокойнее.
-                fadeBottom(g, p.bg, bh, scale);
-                iv.setImageBitmap(g.bitmap);
-            }
-        });
-    }
-
-    private static void fadeBottom(AndroidGfx g, int bg, int bh, float scale) {
-        int band = Math.round(90 * scale);
-        for (int i = 0; i < band; i++) {
-            float t = (float) i / band;
-            g.fillRect(0, bh - band + i, g.width(), 1, Palette.alpha(bg, t * t * 0.92f));
-        }
-    }
 
     private void renderPreview() {
         final ImageView iv = findViewById(R.id.preview);
@@ -238,8 +204,8 @@ public final class MainActivity extends Activity {
         float density = getResources().getDisplayMetrics().density;
         // Ширина — как у карточки на экране (в пределах среднего виджета), высота — 2 ряда рабочего стола.
         float wDp = iv.getWidth() > 0 ? Math.max(260, Math.min(420, iv.getWidth() / density)) : 340, hDp = 160;
-        AndroidGfx g = new AndroidGfx(Math.round(wDp * density), Math.round(hDp * density), avatar);
-        WidgetRenderer.Result r = WidgetRenderer.render(g, density, Palette.of(isDark()), s, src, now, false);
+        AndroidGfx g = new AndroidGfx(Math.round(wDp * density), Math.round(hDp * density));
+        WidgetRenderer.Result r = WidgetRenderer.render(g, density, Colors.palette(this, isDark()), s, src, now, false);
         iv.setImageBitmap(g.bitmap);
         iv.setContentDescription(r.description);
     }

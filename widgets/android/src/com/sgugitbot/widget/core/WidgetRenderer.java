@@ -9,6 +9,9 @@ import java.util.TimeZone;
 /**
  * Раскладка виджета: маленький (2×2), средний (4×2) и большой (4×4), как у iPhone.
  * Все размеры — в dp, на холст уходят умноженными на scale.
+ *
+ * Главное на виджете — номер аудитории: его ищут глазами на бегу по коридору,
+ * поэтому он самый крупный. Время, предмет и вид занятия — под ним, по убыванию.
  */
 public final class WidgetRenderer {
     public static final String BOT = "SgugitScheduleBot";
@@ -59,11 +62,8 @@ public final class WidgetRenderer {
     }
 
     private void draw(boolean forceNext) {
+        g.fillRect(0, 0, g.width(), g.height(), p.bg);
         Size size = sizeFor(W, H);
-        float[] peak = size == Size.SMALL ? new float[]{0.84f, 0.14f}
-                : size == Size.MEDIUM ? new float[]{0.9f, 0.18f} : new float[]{0.84f, 0.1f};
-        Relief.draw(g, p, W, H, s, "sgugit-" + size.name().toLowerCase(Locale.ROOT), peak[0], peak[1],
-                size == Size.LARGE, now);
         res.nextRedraw = now + 30 * 60_000L;
         if (data.isMessage()) {
             message(size == Size.SMALL);
@@ -89,13 +89,20 @@ public final class WidgetRenderer {
         return Text.width(g, s, t, size, weight);
     }
 
+    /** Базовая линия строки, чей верх — top. */
     private static float base(float top, float size) {
         return top + size * 0.95f;
     }
 
-    /** Текст, прижатый к правому краю right. */
     private void textRight(String t, float right, float baseline, float size, int weight, int color) {
         text(t, right - tw(t, size, weight), baseline, size, weight, color);
+    }
+
+    /** Одна строка, ужатая в ширину: сначала мельче, потом многоточие. */
+    private void fitText(String t, float x, float baseline, float maxW, float size, int weight, int color, float minScale) {
+        String[] o = new String[1];
+        float sz = Text.one(g, s, t, maxW, size, weight, minScale, o);
+        text(o[0], x, baseline, sz, weight, color);
     }
 
     private String stateText(Model m) {
@@ -104,12 +111,21 @@ public final class WidgetRenderer {
         return Words.cap(Words.dayName(m.hero.date, m.today));
     }
 
+    /** Акцентом помечено только то, что идёт прямо сейчас. */
     private int stateColor(Model m) {
-        return m.state == Model.State.NOW ? p.red : m.state == Model.State.NEXT ? p.blue : p.ink2;
+        return m.state == Model.State.NOW ? p.accent : m.state == Model.State.LATER ? p.ink2 : p.ink;
+    }
+
+    private static String span(Schedule.Lesson l) {
+        return l.start + "–" + l.end;
     }
 
     private static String whenText(Model m) {
         return m.state == Model.State.NOW ? "до " + m.hero.end : "в " + m.hero.start;
+    }
+
+    private static String room(Schedule.Lesson l) {
+        return l.room.isEmpty() ? "—" : l.room;
     }
 
     private String status() {
@@ -123,240 +139,258 @@ public final class WidgetRenderer {
         return "";
     }
 
-    /** Подпись: аватарка и @SgugitScheduleBot слева, состояние данных справа. */
-    private void signature(float x, float right, float top, boolean withStatus) {
-        g.drawAvatar(x * s, top * s, 16 * s);
-        String[] o = new String[1];
-        String st = withStatus ? status() : "";
-        float stW = st.isEmpty() ? 0 : tw(st, 10, Gfx.MEDIUM) + 8;
-        float sz = Text.one(g, s, "@" + BOT, right - x - 21 - stW, 10, Gfx.SEMIBOLD, 0.8f, o);
-        text(o[0], x + 21, top + 11.5f, sz, Gfx.SEMIBOLD, p.ink2);
-        if (!st.isEmpty()) textRight(st, right, top + 11.5f, 10, Gfx.MEDIUM, src == Source.CACHE ? p.red : p.ink3);
+    private int statusColor() {
+        return src == Source.CACHE ? p.red : p.ink3;
     }
 
-    /** «Где»: знак пункта ГГС, «ауд.» и номер крупно; справа — время. Возвращает высоту строки. */
-    private float whereRow(Schedule.Lesson l, Model m, float x, float right, float top, float icon, float size, boolean time) {
-        boolean changed = "changed".equals(l.status);
-        int color = changed ? p.red : p.ink;
-        float mid = top + size * 0.62f;
-        Relief.point(g, (x + icon / 2) * s, mid * s, icon * s, icon * 0.12f * s, color);
-        float cx = x + icon + 5;
-        String room = l.room.isEmpty() ? "—" : l.room;
-        boolean num = Character.isDigit(room.charAt(0));
-        String when = time ? whenText(m) : "";
-        float whenW = when.isEmpty() ? 0 : tw(when, size * 0.72f, Gfx.SEMIBOLD) + 8;
-        float bl = top + size * 0.98f;
+    /** Строка состояния: «Сейчас» слева, время справа. */
+    private void stateRow(Model m, float x, float right, float top, float size) {
+        float bl = base(top, size);
+        String st = stateText(m);
+        text(st, x, bl, size, Gfx.SEMIBOLD, stateColor(m));
+        String t = span(m.hero);
+        float room = right - x - tw(st, size, Gfx.SEMIBOLD) - 8;
+        if (tw(t, size, Gfx.MEDIUM) > room) t = whenText(m);
+        if (tw(t, size, Gfx.MEDIUM) <= room) textRight(t, right, bl, size, Gfx.MEDIUM, p.ink2);
+    }
+
+    /**
+     * Аудитория крупно: «ауд.» мелко и номер. Название вместо номера («Спортзал», «Полигон»)
+     * набирается мельче, чтобы влезло. Возвращает базовую линию.
+     */
+    private float roomRow(Schedule.Lesson l, float x, float right, float top, float size) {
+        String r = room(l);
+        boolean num = Character.isDigit(r.charAt(0));
+        int color = l.changed() ? p.red : l.room.isEmpty() ? p.ink3 : p.ink;
+        float bl = top + size * 0.86f;
+        float cx = x;
         if (num) {
-            text("ауд.", cx, bl, size * 0.62f, Gfx.SEMIBOLD, p.ink2);
-            cx += tw("ауд.", size * 0.62f, Gfx.SEMIBOLD) + 5;
+            float ls = Math.max(11, size * 0.34f);
+            text("ауд.", cx, bl, ls, Gfx.SEMIBOLD, p.ink2);
+            cx += tw("ауд.", ls, Gfx.SEMIBOLD) + Math.max(4, size * 0.12f);
+            fitText(r, cx, bl, right - cx, size, Gfx.HEAVY, color, 0.6f);
+        } else {
+            fitText(r, cx, bl, right - cx, size * 0.66f, Gfx.BOLD, color, 0.6f);
         }
-        String[] o = new String[1];
-        float rs = Text.one(g, s, room, right - cx - whenW, num ? size : size * 0.8f, num ? Gfx.HEAVY : Gfx.BOLD, 0.6f, o);
-        text(o[0], cx, bl, rs, num ? Gfx.HEAVY : Gfx.BOLD, color);
-        if (!when.isEmpty()) textRight(when, right, bl, size * 0.72f, Gfx.SEMIBOLD, p.ink2);
-        return size * 1.25f;
+        return bl;
     }
 
-    /** Заголовок, предмет и вид занятия главной пары. Возвращает нижнюю границу. */
-    private float hero(Model m, float x, float right, float top, float label, float subj, int maxLines, float meta,
-                       float gap, boolean whenTop, boolean teacher, float limit) {
-        Schedule.Lesson l = m.hero;
-        float bl = base(top, label);
-        text(stateText(m), x, bl, label, Gfx.BOLD, stateColor(m));
-        if (whenTop) textRight(whenText(m), right, bl, label, Gfx.BOLD, p.ink);
-        else if (l.num > 0) textRight(l.num + " пара", right, bl, label - 1, Gfx.SEMIBOLD, p.ink3);
-        float y = top + label * 1.2f + gap;
-        float lh = subj * 1.12f;
-        int lines = Math.max(1, Math.min(maxLines, (int) ((limit - y - meta * 1.4f) / lh)));
-        Text t = Text.fit(g, s, l.title(), right - x, subj, Gfx.BOLD, lines, 0.72f);
-        float tlh = t.size * 1.12f;
+    /** Предмет в несколько строк, сколько поместится до limit. Возвращает низ текста. */
+    private float subject(Schedule.Lesson l, float x, float right, float top, float size, int maxLines, float limit) {
+        float lh = size * 1.16f;
+        int lines = Math.max(1, Math.min(maxLines, (int) ((limit - top) / lh)));
+        Text t = Text.fit(g, s, l.title(), right - x, size, Gfx.BOLD, lines, 0.78f);
+        float y = top;
         for (String ln : t.lines) {
             text(ln, x, base(y, t.size), t.size, Gfx.BOLD, p.ink);
-            y += tlh;
+            y += t.size * 1.16f;
         }
-        y += 2;
+        return y;
+    }
+
+    private String meta(Schedule.Lesson l, boolean teacher) {
         String k = Words.kindName(l.kind);
-        if (teacher && !l.teacher.isEmpty()) k = k + ", " + l.teacher;
-        String[] o = new String[1];
-        float ks = Text.one(g, s, k, right - x, meta, Gfx.SEMIBOLD, 0.85f, o);
-        text(o[0], x, base(y, ks), ks, Gfx.SEMIBOLD, p.kind(l.kind));
-        return y + meta * 1.3f;
+        return teacher && !l.teacher.isEmpty() ? k + ", " + l.teacher : k;
+    }
+
+    /**
+     * Главная пара. Сверху «где»: состояние, время и аудитория. Снизу «что»: предмет
+     * и вид занятия, прижатые к bottom; metaRight оставляет место для пометки справа.
+     */
+    private void hero(Model m, float x, float right, float metaRight, float top, float bottom, float label,
+                      float roomSize, float subj, int maxLines, float metaSize, boolean teacher) {
+        Schedule.Lesson l = m.hero;
+        stateRow(m, x, right, top, label);
+        float bl = roomRow(l, x, right, top + label * 1.25f + 5, roomSize);
+        float metaTop = bottom - metaSize * 0.95f;
+        float avail = metaTop - 4 - (bl + roomSize * 0.34f);
+        int lines = Math.max(1, Math.min(maxLines, (int) (avail / (subj * 1.16f))));
+        Text t = Text.fit(g, s, l.title(), right - x, subj, Gfx.BOLD, lines, 0.78f);
+        float y = metaTop - 4 - t.lines.size() * t.size * 1.16f;
+        for (String ln : t.lines) {
+            text(ln, x, base(y, t.size), t.size, Gfx.BOLD, p.ink);
+            y += t.size * 1.16f;
+        }
+        fitText(meta(l, teacher), x, bottom, metaRight - x, metaSize, Gfx.MEDIUM, p.ink2, 0.85f);
     }
 
     // ── размеры ────────────────────────────────────────────────
     private void small(Model m) {
-        float x = 14, right = W - 14, sig = H - 12 - 16;
-        if (m.hero == null) { empty(m, true); return; }
-        float whereTop = sig - 8 - 20 * 1.25f;
-        hero(m, x, right, 14, 12, 18, 3, 11.5f, 4, true, false, whereTop - 2);
-        whereRow(m.hero, m, x, right, whereTop, 13, 20, false);
-        signature(x, right, sig, false);
+        float x = 14, right = W - 14, bottom = H - 14;
+        if (m.hero == null) { empty(true); return; }
+        String st = src == Source.LIVE ? "" : status();
+        hero(m, x, right, right - (st.isEmpty() ? 0 : tw(st, 10.5f, Gfx.MEDIUM) + 8), 14, bottom, 12.5f, 36, 14.5f, 3, 11.5f, false);
+        if (!st.isEmpty()) textRight(st, right, bottom, 10.5f, Gfx.MEDIUM, statusColor());
     }
 
     private void medium(Model m) {
-        float x = 15, right = W - 15, sig = H - 12 - 16;
-        if (m.hero == null) { empty(m, false); return; }
-        float content = right - x;
-        float leftW = (content - 29) * 0.56f;
-        float bodyTop = 14, bodyBottom = sig - 6;
-        float whereTop = bodyBottom - 19 * 1.25f;
-        hero(m, x, x + leftW, bodyTop, 12, 18, 2, 11.5f, 4, false, false, whereTop - 2);
-        whereRow(m.hero, m, x, x + leftW, whereTop, 13, 19, true);
+        float x = 16, right = W - 16, top = 15, bottom = H - 14;
+        if (m.hero == null) { empty(false); return; }
+        float leftW = (right - x - 29) * 0.55f;
+        hero(m, x, x + leftW, x + leftW, top, bottom, 12.5f, 38, 15, 2, 11.5f, false);
 
         float rx = x + leftW + 14;
-        g.fillRect(rx * s, bodyTop * s, Math.max(1, s), (bodyBottom - bodyTop) * s, p.rule);
+        g.fillRect(rx * s, (top + 1) * s, Math.max(1, s), (bottom - top - 1) * s, p.rule);
         float cx = rx + 15, cr = right;
+        String st = status();
+        float listBottom = st.isEmpty() ? bottom : bottom - 18;
         List<Schedule.Lesson> rest = m.after;
-        float y = bodyTop;
         String head = !rest.isEmpty()
                 ? (m.hero.date.equals(m.today) ? "Потом сегодня" : "Потом " + Words.dayName(m.hero.date, m.today))
                 : "Больше пар нет";
-        text(head, cx, base(y, 11.5f), 11.5f, Gfx.BOLD, p.ink2);
-        y += 11.5f * 1.2f + 7;
-        String[] o = new String[1];
+        float y = top;
+        fitText(head, cx, base(y, 12.5f), cr - cx, 12.5f, Gfx.SEMIBOLD, p.ink3, 0.85f);
+        y += 12.5f * 1.25f + 7;
         int shown = 0;
         for (Schedule.Lesson l : rest) {
-            if (y + 31 > bodyBottom || shown == 3) break;
-            float ss = Text.one(g, s, l.title(), cr - cx, 13, Gfx.SEMIBOLD, 0.8f, o);
-            text(o[0], cx, base(y, 13), ss, Gfx.SEMIBOLD, p.ink);
-            y += 16;
-            g.fillCircle((cx + 3) * s, (y + 6) * s, 3 * s, p.kind(l.kind));
-            String meta = l.start + ", ауд. " + (l.room.isEmpty() ? "—" : l.room);
-            float ms = Text.one(g, s, meta, cr - cx - 10, 11, Gfx.MEDIUM, 0.85f, o);
-            text(o[0], cx + 10, base(y, 11), ms, Gfx.MEDIUM, l.changed() ? p.red : p.ink2);
-            y += 14 + 7;
+            if (y + 33 > listBottom + 2 || shown == 3) break;
+            float bl = base(y, 13);
+            text(l.start, cx, bl, 13, Gfx.SEMIBOLD, p.ink);
+            String r = room(l);
+            float rw = Math.min(tw(r, 13, Gfx.BOLD), (cr - cx) * 0.45f);
+            fitText(r, cr - rw, bl, rw, 13, Gfx.BOLD, l.changed() ? p.red : p.ink, 0.7f);
+            y += 17;
+            fitText(l.title(), cx, base(y, 12), cr - cx, 12, Gfx.REGULAR, p.ink2, 0.9f);
+            y += 16 + 8;
             shown++;
         }
         if (rest.isEmpty() && m.nextDay != null) {
             String nd = Words.cap(Words.dayName(m.nextDay.date, m.today)) + " с " + m.nextDay.start;
-            float ns = Text.one(g, s, nd, cr - cx, 12, Gfx.SEMIBOLD, 0.8f, o);
-            text(o[0], cx, base(y, 12), ns, Gfx.SEMIBOLD, p.ink);
-            y += 16;
-            Text t = Text.fit(g, s, m.nextDay.title(), cr - cx, 12, Gfx.SEMIBOLD, 2, 0.85f);
+            fitText(nd, cx, base(y, 13), cr - cx, 13, Gfx.SEMIBOLD, p.ink, 0.8f);
+            y += 18;
+            Text t = Text.fit(g, s, m.nextDay.title(), cr - cx, 12, Gfx.REGULAR, 2, 0.85f);
             for (String ln : t.lines) {
-                text(ln, cx, base(y, t.size), t.size, Gfx.SEMIBOLD, p.ink2);
-                y += t.size * 1.2f;
+                text(ln, cx, base(y, t.size), t.size, Gfx.REGULAR, p.ink2);
+                y += t.size * 1.25f;
             }
         }
-        signature(x, right, sig, true);
+        if (!st.isEmpty()) fitText(st, cx, bottom, cr - cx, 10.5f, Gfx.MEDIUM, statusColor(), 0.85f);
     }
 
     private void large(Model m) {
-        float x = 16, right = W - 16, sig = H - 12 - 16;
-        String[] o = new String[1];
-        float ts = Text.one(g, s, Words.dayTitle(m.hero != null ? m.day : m.today), right - x, 18, Gfx.BOLD, 0.8f, o);
-        text(o[0], x, base(16, ts), ts, Gfx.BOLD, p.ink);
-        float y = 16 + 22;
+        float x = 16, right = W - 16, bottom = H - 14;
+        String st = status();
+        float stW = st.isEmpty() ? 0 : tw(st, 10.5f, Gfx.MEDIUM) + 10;
+        fitText(Words.dayTitle(m.hero != null ? m.day : m.today), x, base(16, 16), right - x - stW, 16, Gfx.BOLD, p.ink, 0.8f);
+        if (!st.isEmpty()) textRight(st, right, base(16, 16), 10.5f, Gfx.MEDIUM, statusColor());
+        float y = 16 + 21;
         String meta = data.group;
         if (!data.parity.isEmpty()) meta = (meta.isEmpty() ? "" : meta + ", ") + data.parity + " неделя";
         if (!meta.isEmpty()) {
-            text(meta, x, base(y, 11.5f), 11.5f, Gfx.MEDIUM, p.ink2);
-            y += 15;
+            fitText(meta, x, base(y, 12), right - x, 12, Gfx.MEDIUM, p.ink2, 0.85f);
+            y += 16;
         }
         if (m.hero == null) {
-            float mid = (y + sig) / 2 - 20;
+            float mid = (y + bottom) / 2 - 20;
             text("Пар нет", x, base(mid, 24), 24, Gfx.BOLD, p.ink);
             text("В ближайшие две недели занятий не найдено", x, base(mid + 32, 13), 13, Gfx.MEDIUM, p.ink2);
-            signature(x, right, sig, true);
             return;
         }
         Schedule.Lesson L = m.hero;
         y += 14;
-        y = hero(m, x, right, y, 13, 22, 2, 12, 3, false, true, y + 13 * 1.2f + 3 + 22 * 1.12f * 2 + 12 * 1.4f);
-        y += 5;
-        y += whereRow(L, m, x, right, y, 15, 22, true);
+        stateRow(m, x, right, y, 13);
+        y += 13 * 1.25f + 5;
+        float bl = roomRow(L, x, right, y, 46);
+        y = subject(L, x, right, bl + 46 * 0.3f, 19, 2, bl + 46 * 0.3f + 19 * 1.16f * 2);
+        y += 3;
+        fitText(meta(L, true), x, base(y, 12.5f), right - x, 12.5f, Gfx.MEDIUM, p.ink2, 0.85f);
+        y += 12.5f * 1.3f + 3;
         boolean soon = m.state == Model.State.NOW || (m.state == Model.State.NEXT && L.startMs - now < 3 * 3600_000L);
         if (soon) {
             String lab = m.state == Model.State.NOW ? "До конца пары" : "До начала";
-            float bl = base(y, 11.5f);
-            text(lab, x, bl, 11.5f, Gfx.MEDIUM, p.ink2);
-            float tx = x + tw(lab, 11.5f, Gfx.MEDIUM) + 4;
+            float tb = base(y, 12.5f);
+            text(lab, x, tb, 12.5f, Gfx.MEDIUM, p.ink2);
+            float tx = x + tw(lab, 12.5f, Gfx.MEDIUM) + 5;
             long until = m.state == Model.State.NOW ? L.endMs : L.startMs;
-            g.drawTimer(until, now, tx * s, bl * s, 11.5f * s, Gfx.BOLD, p.ink);
+            int tc = m.state == Model.State.NOW ? p.accent : p.ink;
+            g.drawTimer(until, now, tx * s, tb * s, 12.5f * s, Gfx.BOLD, tc);
             res.timerUntil = until;
             res.timerX = tx * s;
-            res.timerBaseline = bl * s;
-            res.timerSize = 11.5f * s;
-            res.timerColor = p.ink;
-            y += 15;
+            res.timerBaseline = tb * s;
+            res.timerSize = 12.5f * s;
+            res.timerColor = tc;
+            y += 17;
         }
         if (L.changed() && !L.note.isEmpty()) {
-            float ns = Text.one(g, s, "Изменение: " + L.note, right - x, 11.5f, Gfx.SEMIBOLD, 0.85f, o);
-            text(o[0], x, base(y, 11.5f), ns, Gfx.SEMIBOLD, p.red);
-            y += 15;
+            fitText("Изменение: " + L.note, x, base(y, 12), right - x, 12, Gfx.SEMIBOLD, p.red, 0.85f);
+            y += 16;
         }
-        y += 9;
+        y += 8;
         g.fillRect(x * s, y * s, (right - x) * s, Math.max(1, s), p.rule);
-        y += 10;
+        y += 11;
 
-        float bottomTop = sig - 7 - 15;
-        int fit = Math.max(0, (int) ((bottomTop - 4 - y + 8) / 24));
+        float footTop = bottom - 12;
+        int fit = Math.max(0, (int) ((footTop - 10 - y + 6) / 24));
         List<Schedule.Lesson> list = m.list;
         int n = Math.min(list.size(), fit);
         boolean more = list.size() > n && n > 0;
         if (more) n--;
         for (int i = 0; i < n; i++) {
-            station(list.get(i), m, x, right, y);
+            row(list.get(i), m, x, right, y);
             y += 24;
         }
-        if (more) text("ещё " + Words.pairs(list.size() - n), x + 19, base(y, 12), 12, Gfx.MEDIUM, p.ink3);
+        if (more) text("ещё " + Words.pairs(list.size() - n), x + 11, base(y, 12), 12, Gfx.MEDIUM, p.ink3);
 
+        String hw = data.hwPending > 0 ? "Задания: " + data.hwPending : "";
+        float hwW = hw.isEmpty() ? 0 : tw(hw, 12, Gfx.MEDIUM) + 10;
         if (m.nextDay != null) {
             String nd = Words.cap(Words.dayName(m.nextDay.date, m.today)) + " " + Words.pairs(m.countOn(m.nextDay.date))
                     + " с " + m.nextDay.start;
-            float hwW = data.hwPending > 0 ? tw("Задания: " + data.hwPending, 11.5f, Gfx.MEDIUM) + 10 : 0;
-            float ns = Text.one(g, s, nd, right - x - hwW, 11.5f, Gfx.MEDIUM, 0.85f, o);
-            text(o[0], x, base(bottomTop, 11.5f), ns, Gfx.MEDIUM, p.ink2);
+            fitText(nd, x, bottom, right - x - hwW, 12, Gfx.MEDIUM, p.ink2, 0.85f);
         }
-        if (data.hwPending > 0) textRight("Задания: " + data.hwPending, right, base(bottomTop, 11.5f), 11.5f, Gfx.MEDIUM, p.ink2);
-        signature(x, right, sig, true);
+        if (!hw.isEmpty()) textRight(hw, right, bottom, 12, Gfx.MEDIUM, p.ink2);
     }
 
-    /** Строка пары в журнале дня: знак, время, предмет, аудитория. */
-    private void station(Schedule.Lesson l, Model m, float x, float right, float top) {
+    /** Строка дня: время, предмет, аудитория. Идущая пара отмечена полосой акцента. */
+    private void row(Schedule.Lesson l, Model m, float x, float right, float top) {
         boolean isNow = m.current == l;
         boolean dim = (!isNow && l.endMs <= now) || l.cancelled();
         float bl = base(top, 13.5f);
-        int ic = isNow ? p.red : dim ? p.ink3 : p.kind(l.kind);
-        Relief.point(g, (x + 5.5f) * s, (top + 8.5f) * s, 11 * s, 1.3f * s, ic);
-        text(l.start, x + 19, bl, 12.5f, Gfx.SEMIBOLD, isNow ? p.ink : dim ? p.ink3 : p.ink2);
-        float roomW = l.cancelled() ? 66 : 50;
-        float sx = x + 19 + 38 + 8;
-        String[] o = new String[1];
-        float ss = Text.one(g, s, l.title(), right - roomW - 6 - sx, 13.5f, isNow ? Gfx.BOLD : Gfx.SEMIBOLD, 0.85f, o);
-        text(o[0], sx, bl, ss, isNow ? Gfx.BOLD : Gfx.SEMIBOLD, dim ? p.ink3 : p.ink);
+        if (isNow) {
+            float bx = x, by = top + 1, bh = 15, bw = 3;
+            g.fillRect(bx * s, (by + bw / 2) * s, bw * s, (bh - bw) * s, p.accent);
+            g.fillCircle((bx + bw / 2) * s, (by + bw / 2) * s, bw / 2 * s, p.accent);
+            g.fillCircle((bx + bw / 2) * s, (by + bh - bw / 2) * s, bw / 2 * s, p.accent);
+        }
+        float tx = x + 11;
+        text(l.start, tx, bl, 13, Gfx.SEMIBOLD, isNow ? p.ink : dim ? p.ink3 : p.ink2);
+        float roomW = l.cancelled() ? 70 : 54;
+        float sx = tx + tw("00:00", 13, Gfx.SEMIBOLD) + 12;
+        int sw = isNow ? Gfx.BOLD : Gfx.MEDIUM;
+        fitText(l.title(), sx, bl, right - roomW - 8 - sx, 13.5f, sw, dim ? p.ink3 : p.ink, 0.85f);
         if (l.cancelled()) {
-            textRight("отменена", right, bl, 12, Gfx.SEMIBOLD, p.ink3);
+            textRight("отменена", right, bl, 12.5f, Gfx.MEDIUM, p.ink3);
             return;
         }
-        String room = l.room.isEmpty() ? "—" : l.room;
+        String r = room(l);
         int w = isNow || l.changed() ? Gfx.BOLD : Gfx.SEMIBOLD;
-        float rs = Text.one(g, s, room, roomW, 12.5f, w, 0.7f, o);
-        textRight(o[0], right, bl, rs, w, l.changed() ? p.red : dim ? p.ink3 : p.ink2);
+        String[] o = new String[1];
+        float rs = Text.one(g, s, r, roomW, 13, w, 0.7f, o);
+        textRight(o[0], right, bl, rs, w, l.changed() ? p.red : dim ? p.ink3 : isNow ? p.ink : p.ink2);
     }
 
-    private void empty(Model m, boolean small) {
-        float x = 14, right = W - 14, sig = H - 12 - 16;
-        float mid = (14 + sig) / 2 - 18;
+    private void empty(boolean small) {
+        float x = 14, right = W - 14, bottom = H - 14;
+        float mid = (14 + bottom) / 2 - 18;
         text("Пар нет", x, base(mid, small ? 22 : 24), small ? 22 : 24, Gfx.BOLD, p.ink);
         text("в ближайшие две недели", x, base(mid + 30, 12.5f), 12.5f, Gfx.MEDIUM, p.ink2);
-        signature(x, right, sig, !small);
+        String st = status();
+        if (!st.isEmpty() && !small) fitText(st, x, bottom, right - x, 10.5f, Gfx.MEDIUM, statusColor(), 0.85f);
     }
 
     private void message(boolean small) {
-        float x = 14, right = W - 14, sig = H - 12 - 16;
+        float x = 14, right = W - 14, bottom = H - 14;
         Text t = Text.fit(g, s, data.messageTitle, right - x, small ? 15 : 17, Gfx.BOLD, 3, 0.8f);
-        Text b = Text.fit(g, s, data.messageText, right - x, small ? 11.5f : 12.5f, Gfx.REGULAR, small ? 4 : 3, 0.85f);
-        float h = t.lines.size() * t.size * 1.18f + 4 + b.lines.size() * b.size * 1.3f;
-        float y = Math.max(14, (14 + sig - h) / 2);
+        Text b = Text.fit(g, s, data.messageText, right - x, small ? 11.5f : 12.5f, Gfx.REGULAR, small ? 5 : 4, 0.85f);
+        float h = t.lines.size() * t.size * 1.18f + 5 + b.lines.size() * b.size * 1.3f;
+        float y = Math.max(14, (14 + bottom - h) / 2);
         for (String ln : t.lines) { text(ln, x, base(y, t.size), t.size, Gfx.BOLD, p.ink); y += t.size * 1.18f; }
-        y += 4;
+        y += 5;
         for (String ln : b.lines) {
-            if (y + b.size > sig - 4) break;
+            if (y + b.size > bottom) break;
             text(ln, x, base(y, b.size), b.size, Gfx.REGULAR, p.ink2);
             y += b.size * 1.3f;
         }
-        signature(x, right, sig, false);
     }
 
     /** Текст для TalkBack: виджет — картинка, поэтому смысл проговариваем словами. */
