@@ -326,6 +326,48 @@ class AiogramEndToEnd(unittest.TestCase):
             await sim.db.close()
         self.run_async(go())
 
+    async def _doc(self, dp, bot, uid, size):
+        self.update_id += 1
+        upd = Update.model_validate({"update_id": self.update_id, "message": {
+            "message_id": self.update_id, "date": int(datetime.now().timestamp()),
+            "chat": {"id": uid, "type": "private"}, "from": _user(uid),
+            "document": {"file_id": "F", "file_unique_id": "U", "file_name": "backup.json.gz", "file_size": size}}})
+        await dp.feed_update(bot, upd)
+
+    def test_restore_accepts_backup_up_to_20_mb_only_for_superadmin(self):
+        async def go():
+            sim, session, bot, dp = await self._app(consent="0")
+            await sim.register(1)
+            await sim.register(300)
+            fetched = []
+
+            async def fake_download(file, destination=None, **_):
+                fetched.append(file)
+                destination.write(b"not a backup")
+            object.__setattr__(bot, "download", fake_download)
+
+            def said():
+                return " ".join(str(m.model_dump()) for n, m in session.calls if n.startswith(("Send", "Edit")))
+
+            await sim.repo.set_state(1, "ad:restore", {})
+            await self._doc(dp, bot, 1, 12 * 1024 * 1024)
+            self.assertEqual(len(fetched), 1, "бэкап на 12 МБ скачивается для восстановления")
+            self.assertIn("не похож на бэкап", said())
+            self.assertNotIn("слишком большой", said())
+
+            session.calls.clear()
+            await sim.repo.set_state(1, "ad:restore", {})
+            await self._doc(dp, bot, 1, 25 * 1024 * 1024)
+            self.assertIn("максимум 20 МБ", said())
+
+            session.calls.clear()
+            await sim.repo.set_state(300, "ad:restore", {})
+            await self._doc(dp, bot, 300, 12 * 1024 * 1024)
+            self.assertIn("максимум 5 МБ", said())
+            self.assertEqual(len(fetched), 1, "обычному пользователю большой файл не качаем")
+            await sim.db.close()
+        self.run_async(go())
+
 
 if __name__ == "__main__":
     unittest.main()

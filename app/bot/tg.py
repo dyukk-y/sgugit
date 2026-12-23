@@ -40,6 +40,7 @@ def _rich_html(scr: Screen, text: str) -> str:
     return scr.rich_html or schedule_rich_html(text)
 MAX_TEXT = 4096
 MAX_UPLOAD = 5 * 1024 * 1024
+MAX_RESTORE = 20 * 1024 * 1024  # бэкап для восстановления: столько бот вообще может скачать из Telegram
 _TEACHER_PHOTO_CACHE: OrderedDict[str, bytes] = OrderedDict()
 _TEACHER_PHOTO_CACHE_LIMIT = 24 * 1024 * 1024
 _TEACHER_PHOTO_CACHE_SIZE = 0
@@ -1296,8 +1297,13 @@ def build_router(app: App) -> Router:
             await safe_delete(message)
             return
         doc = message.document
-        if (doc.file_size or 0) > MAX_UPLOAD:
-            out = Out(screen=Screen("Файл слишком большой (максимум 5 МБ)."))
+        limit = MAX_UPLOAD
+        if (doc.file_size or 0) > MAX_UPLOAD and message.from_user.id == app.cfg.superadmin_id:
+            state, _ = await app.repo.get_state(message.from_user.id)
+            if state == "ad:restore":
+                limit = MAX_RESTORE
+        if (doc.file_size or 0) > limit:
+            out = Out(screen=Screen(f"Файл слишком большой (максимум {limit // (1024 * 1024)} МБ)."))
         else:
             buf = io.BytesIO()
             try:
