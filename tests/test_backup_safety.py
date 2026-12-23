@@ -32,6 +32,25 @@ class BackupFileTests(unittest.IsolatedAsyncioTestCase):
         data = bk.parse_backup(blob)
         self.assertEqual(len(data["tables"]["analytics_events"]), 1)
 
+    async def test_widget_backgrounds_stay_out_of_backup_and_survive_restore(self):
+        jpeg = b"\xff\xd8" + os.urandom(300_000)  # JPEG почти не сжимается — как настоящее фото
+        await self.sim.repo.set_widget_bg(100, jpeg)
+        _, blob = await bk.make_backup(self.sim.repo)
+        self.assertLess(len(blob), 100_000, "фото фона не должно раздувать бэкап")
+        data = bk.parse_backup(blob)
+        self.assertNotIn("widget_backgrounds", data["tables"])
+        await bk.verify_backup(blob)
+        await self.sim.repo.restore(data)
+        self.assertEqual(await self.sim.repo.widget_bg(100), jpeg, "восстановление не стирает фоны")
+
+    async def test_old_backup_with_widget_backgrounds_still_restores_them(self):
+        await self.sim.repo.set_widget_bg(100, b"\xff\xd8old")
+        data = await self.sim.repo.dump()
+        data["tables"]["widget_backgrounds"] = await self.sim.repo.db.fetchall("SELECT * FROM widget_backgrounds")
+        await self.sim.repo.set_widget_bg(100, b"\xff\xd8new")
+        await self.sim.repo.restore(data)
+        self.assertEqual(await self.sim.repo.widget_bg(100), b"\xff\xd8old")
+
     async def test_verify_backup_restores_into_scratch_db(self):
         _, blob = await bk.make_backup(self.sim.repo)
         counts = await bk.verify_backup(blob)

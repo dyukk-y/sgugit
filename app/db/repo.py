@@ -1771,11 +1771,16 @@ class Repo:
         return await self.db.fetchall("SELECT word, kind FROM stopwords ORDER BY kind, word")
 
     # ================= бэкап =================
+    # Фото на фоне виджетов в бэкап не кладём: JPEG почти не сжимается, и уже пара десятков фото
+    # раздула бы файл за лимиты Telegram (5 МБ на восстановление, 20 МБ на скачивание ботом).
+    # Восстановление пропускает таблицы, которых нет в файле, — фоны в базе остаются как были.
+    BACKUP_SKIP = ("widget_backgrounds",)
+
     async def dump(self) -> dict:
         tables: dict[str, list[dict]] = {}
         async with self.db.snapshot() as t:
             for name in TABLES:
-                if name == "meta":
+                if name == "meta" or name in self.BACKUP_SKIP:
                     continue
                 tables[name] = await t.fetchall(f"SELECT * FROM {name}")
         return {"format": 1, "created": now_ts(), "tables": tables}
