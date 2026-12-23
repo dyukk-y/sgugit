@@ -112,7 +112,9 @@ async function request(jar, url, { method = 'GET', body, headers = {}, raw = fal
       res = await fetch(current, { method: m, body: b, headers: h, redirect: 'manual', signal: ctrl.signal });
     } catch (e) {
       clearTimeout(timer);
-      throw new UpstreamError('unavailable', e.name === 'AbortError' ? 'Сайт вуза не ответил вовремя' : 'Сайт вуза недоступен');
+      const err = new UpstreamError('unavailable', e.name === 'AbortError' ? 'Сайт вуза не ответил вовремя' : 'Сайт вуза недоступен');
+      err.detail = e.name === 'AbortError' ? 'timeout' : String((e.cause && e.cause.code) || e.name || ''); // для лога: обрыв, сброс, DNS…
+      throw err;
     }
     storeCookies(jar, res, current);
     if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
@@ -238,7 +240,13 @@ async function callApi(upstream, path, params, { form = false, files = [], timeo
   const res = await request(upstream.jar, API + path, { method: 'POST', body, headers, timeoutMs });
   if (res.status === 401 || res.status === 403) throw new UpstreamError('upstream_expired', 'Сессия на сайте вуза закончилась');
   let data;
-  try { data = JSON.parse(res.text); } catch { throw new UpstreamError('bad_response', 'Сайт вуза ответил в неожиданном формате'); }
+  try { data = JSON.parse(res.text); } catch {
+    // Обычно это страница ошибки шлюза вуза (502/504): сам запрос при этом мог дойти
+    const err = new UpstreamError('bad_response', 'Сайт вуза ответил в неожиданном формате');
+    err.unparsed = true;
+    err.detail = `HTTP ${res.status}`;
+    throw err;
+  }
   if (!data || data.status !== 'ok') {
     const text = data && typeof data.text === 'string' ? data.text : '';
     // Кабинет отвечает ошибкой, когда токен устарел — тогда нужен новый вход

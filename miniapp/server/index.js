@@ -783,7 +783,7 @@ const server = http.createServer(async (req, res) => {
     } catch (e) {
       if (res.headersSent) return;
       if (e instanceof sgugit.UpstreamError) {
-        if (e.code !== 'wrong_credentials' && e.code !== 'invalid') log.warn(`Сайт вуза: ${e.code}`);
+        if (e.code !== 'wrong_credentials' && e.code !== 'invalid') log.warn(`Сайт вуза: ${e.code}${e.detail ? ` (${e.detail})` : ''}`);
         return json(req, res, ERROR_STATUS[e.code] || 502, { error: e.code, message: e.message });
       }
       if (e.status) return json(req, res, e.status, { error: 'bad_request', message: e.message });

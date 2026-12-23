@@ -156,3 +156,77 @@ test('слежение: шифрует сессию, передаёт работ
   assert.deepStrictEqual(stopped[1], [8, 'expired']);
   w.stop();
 });
+
+// --- Отправка: ответ кабинета потерялся, а работа дошла ---
+const sg = require('../server/sgugit');
+
+function withCabinet(handler, fn) {
+  const orig = sg.callApi;
+  sg.callApi = handler;
+  return Promise.resolve().then(fn).finally(() => { sg.callApi = orig; });
+}
+const lost = () => Object.assign(new sg.UpstreamError('unavailable', 'Сайт вуза не ответил вовремя'), { detail: 'timeout' });
+const gateway = () => Object.assign(new sg.UpstreamError('bad_response', 'Сайт вуза ответил в неожиданном формате'), { unparsed: true });
+const pdf = [{ name: 'лр.pdf', size: 3, blob: new Blob(['abc']) }];
+const newWork = { section: 'work', typeId: 6, title: 'Теодолитный ход', description: 'ЛР6', disciplineId: 101, teacherId: 'T1' };
+
+test('отправка: ответ потерялся, работа появилась в кабинете — это успех, а не ошибка', async () => {
+  let reads = 0;
+  let sends = 0;
+  const r = await withCabinet(async (_up, _path, params) => {
+    if (params.ru === 'student_get_portfolio') {
+      reads++;
+      if (reads === 1) return resp();
+      const after = resp();
+      after.portfolio[1].push({ id: 99, name: 'Теодолитный ход', is_deactive: 0, history: [] });
+      return after;
+    }
+    sends++;
+    throw lost();
+  }, () => P.add({}, newWork, pdf));
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(sends, 1, 'повторно не отправляем — иначе в кабинете будет две одинаковые работы');
+});
+
+test('отправка: ответ потерялся и работы нет — честная ошибка с подсказкой проверить портфолио', async () => {
+  await assert.rejects(
+    P._internal.sendAndConfirm({}, async () => { throw gateway(); }, () => false, [0, 0]),
+    (e) => e.code === 'unavailable' && /Откройте портфолио/.test(e.message),
+  );
+});
+
+test('отправка: настоящая ошибка кабинета не прячется за проверкой', async () => {
+  let checked = false;
+  await assert.rejects(
+    P._internal.sendAndConfirm({}, async () => { throw new sg.UpstreamError('bad_response', 'Сайт вуза: неверный формат файла'); },
+      () => { checked = true; return true; }, [0]),
+    /неверный формат файла/,
+  );
+  assert.strictEqual(checked, false);
+});
+
+test('отправка: кабинет молчит и при проверке — не падаем, а пробуем ещё раз', async () => {
+  let reads = 0;
+  const r = await withCabinet(async () => {
+    reads++;
+    if (reads === 1) throw lost();
+    return resp();
+  }, () => P._internal.sendAndConfirm({}, async () => { throw lost(); }, () => true, [0, 0]));
+  assert.strictEqual(r.confirmed, true);
+  assert.strictEqual(reads, 2);
+});
+
+test('исправление: ответ потерялся, в истории работы появился новый шаг — успех', async () => {
+  let reads = 0;
+  const r = await withCabinet(async (_up, _path, params) => {
+    if (params.ru === 'student_get_portfolio') {
+      reads++;
+      const d = resp();
+      if (reads > 1) d.portfolio[1][0].history.push({ date: '11:00 04.12.2026', hist_type: ref('hist_type', 1), assessment: ref('assessment', 0), comments: null, files: [file(5)] });
+      return d;
+    }
+    throw gateway();
+  }, () => P.resubmit({}, { id: 11, keepFileIds: [1] }, []));
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.title, 'Нивелирование');
+});

@@ -851,6 +851,8 @@
         let data = {};
         try { data = JSON.parse(x.responseText); } catch (_) {}
         if (x.status === 401 && data.error === 'no_session') onSessionLost();
+        // Страница ошибки хостинга вместо нашего JSON: сервер мог успеть отправить работу
+        if (x.status >= 500 && !data.error) data.message = 'Ответ сервера не дошёл. Работа могла уже отправиться — откройте портфолио и проверьте, прежде чем отправлять снова.';
         resolve({ ok: x.status >= 200 && x.status < 300, status: x.status, ...data });
       };
       x.onerror = () => resolve({ ok: false, message: 'Нет связи с сервером. Проверьте интернет.' });

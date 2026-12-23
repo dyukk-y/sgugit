@@ -137,9 +137,39 @@ function mapPortfolio(resp, disc) {
   };
 }
 
-async function fetchRaw(upstream) {
-  return sg.callApi(upstream, '/portfolio', { ru: 'student_get_portfolio', t: 'getStudent' });
+async function fetchRaw(upstream, timeoutMs) {
+  return sg.callApi(upstream, '/portfolio', { ru: 'student_get_portfolio', t: 'getStudent' }, { timeoutMs });
 }
+
+// Перед отправкой и при проверке после неё портфолио читаем с запасом: под нагрузкой
+// (сессия, конец семестра) кабинет собирает его дольше обычных 12 секунд.
+const SEND_READ_TIMEOUT = 30000;
+const CONFIRM_WAITS = [3000, 8000];
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+// Ответ на отправку не дошёл: вышло время или шлюз вуза вернул свою страницу ошибки.
+// Файлы при этом обычно уже в кабинете, поэтому сначала смотрим портфолио, а не пугаем человека.
+function lostAnswer(e) {
+  return e instanceof UpstreamError && (e.code === 'unavailable' || (e.code === 'bad_response' && e.unparsed));
+}
+
+async function sendAndConfirm(upstream, send, landed, waits = CONFIRM_WAITS) {
+  try {
+    return await send();
+  } catch (e) {
+    if (!lostAnswer(e)) throw e;
+    for (const ms of waits) {
+      await sleep(ms);
+      try {
+        if (landed(await fetchRaw(upstream, SEND_READ_TIMEOUT))) return { text: '', confirmed: true };
+      } catch (_) { /* кабинет всё ещё молчит — попробуем ещё раз */ }
+    }
+    throw new UpstreamError('unavailable', 'Сайт вуза не ответил, и работы пока не видно в кабинете. '
+      + 'Откройте портфолио через минуту: если работы там нет — отправьте ещё раз.');
+  }
+}
+
+const rawItems = (resp) => Object.values((resp && resp.portfolio) || {}).flatMap((l) => (Array.isArray(l) ? l : [])).filter(Boolean);
 
 async function get(upstream) {
   return mapPortfolio(await fetchRaw(upstream), null);
@@ -197,7 +227,7 @@ async function add(upstream, fields, files) {
   checkFiles(files);
 
   // Сверяем выбор со справочниками кабинета — не отправляем ничего, чего там нет
-  const resp = await fetchRaw(upstream);
+  const resp = await fetchRaw(upstream, SEND_READ_TIMEOUT);
   const types = (resp.depends && resp.depends.report_type) || [];
   const typeOk = types.some((t) => t.id === typeId && t.typeID === (section === 'work' ? 1 : 2));
   if (!typeOk) throw new UpstreamError('invalid', 'Такого вида работы нет в кабинете.');
@@ -215,11 +245,12 @@ async function add(upstream, fields, files) {
     Object.assign(params, { t: 'studentAddAchiev', vidDo: typeId, nam: title, descr: description, type: 2 });
   }
 
-  const r = await sg.callApi(upstream, '/portfolio', params, {
+  const before = new Set(rawItems(resp).map((x) => x.id));
+  const r = await sendAndConfirm(upstream, () => sg.callApi(upstream, '/portfolio', params, {
     form: true,
     files: files.map((f) => ({ field: 'f[]', blob: f.blob, name: safeName(f.name) })),
     timeoutMs: 180000,
-  });
+  }), (now) => rawItems(now).some((x) => !before.has(x.id) && clean(x.name) === title));
   return uploadResult(r);
 }
 
@@ -230,7 +261,7 @@ async function add(upstream, fields, files) {
 async function resubmit(upstream, fields, files) {
   const id = intId(fields.id);
   if (!id) throw new UpstreamError('invalid', 'Не найдена работа.');
-  const resp = await fetchRaw(upstream);
+  const resp = await fetchRaw(upstream, SEND_READ_TIMEOUT);
   const name = resolver(resp.depends || {});
   const raw = ((resp.portfolio && resp.portfolio[1]) || []).find((x) => x && x.id === id);
   if (!raw) throw new UpstreamError('invalid', 'Эта работа не найдена в вашем портфолио.');
@@ -248,14 +279,16 @@ async function resubmit(upstream, fields, files) {
   const typeId = intId(fields.typeId) || item.typeId;
   const disciplineId = intId(fields.disciplineId) || item.disciplineId;
 
-  const r = await sg.callApi(upstream, '/portfolio', {
+  const steps = (x) => (Array.isArray(x && x.history) ? x.history.length : 0);
+  const stepsBefore = steps(raw);
+  const r = await sendAndConfirm(upstream, () => sg.callApi(upstream, '/portfolio', {
     ru: 'student_change_portfolio', t: 'studentChange', i: id,
     report_type: typeId, discip: disciplineId, descr: description, oldFiles: keep.join(','),
   }, {
     form: true,
     files: files.map((f) => ({ field: 'f[]', blob: f.blob, name: safeName(f.name) })),
     timeoutMs: 180000,
-  });
+  }), (now) => steps(rawItems(now).find((x) => x.id === id)) > stepsBefore);
   return { ...uploadResult(r), title: item.title, kept: keep.length };
 }
 
@@ -292,4 +325,4 @@ function changes(prev, items) {
   return out;
 }
 
-module.exports = { disciplines, get, items, add, resubmit, download, snapshot, changes, LIMITS, _internal: { mapPortfolio, mapItem, mapDisciplines, parseDateTime, isFileUrl, safeName, checkFiles } };
+module.exports = { disciplines, get, items, add, resubmit, download, snapshot, changes, LIMITS, _internal: { sendAndConfirm, mapPortfolio, mapItem, mapDisciplines, parseDateTime, isFileUrl, safeName, checkFiles } };
