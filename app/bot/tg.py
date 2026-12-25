@@ -1519,50 +1519,10 @@ def build_router(app: App) -> Router:
             except Exception:
                 log.debug("Не удалось записать добавление бота в группу %s", event.chat.id, exc_info=True)
             group = await app.repo.get_group(chat.get("group_id"))
-            if group:
-                text = (f"👋 <b>Бот расписания СГУГиТ подключён!</b>\n"
-                        f"Чат привязан к группе <b>{fm.esc(group['name'])}</b>\n\n"
-                        "📅 <b>Что умею</b>\n"
-                        "• Расписание на сегодня, завтра и всю неделю (с типом занятия: лекция, практика, лабораторная).\n"
-                        "• Следующая пара и время до неё.\n"
-                        "• Задания группы.\n"
-                        "• Поиск преподавателя и подсказки по расписанию.\n\n"
-                        "💬 Ответьте на сообщение бота или упомяните его и задайте вопрос обычными словами: "
-                        "«какие завтра пары?», «что у нас на неделе?», «какая следующая пара?».\n\n"
-                        "⚙️ Для управления чатом нажмите единственную кнопку под этим сообщением — откроется личный бот, а в нём панель настроек. "
-                        "Команды /today, /tomorrow, /week, /next и /hw позволяют быстро запросить данные прямо в чате.\n"
-                        "🔧 В панели можно включить вечернюю сводку, закреп и автоматическую очистку вопросов. "
-                        "Для закрепа нужно право «Закреплять сообщения», а для удаления команд участников — «Удалять сообщения».\n\n"
-                        "ℹ️ В стандартном режиме Telegram бот видит команды, упоминания и ответы на его сообщения. "
-                        "Чтобы понимать любые сообщения чата, отключите Group Privacy в @BotFather или выдайте боту права администратора.")
+            if logic_chat.new_ui(app.repo):
+                text, markup = _welcome(app, event.chat.id, group)
             else:
-                text = ("👋 <b>Бот расписания СГУГиТ добавлен!</b>\n\n"
-                        "Чтобы включить расписание, привяжите к чату учебную группу. "
-                        "Откройте личный бот кнопкой ниже, чтобы зарегистрироваться, затем вернитесь в чат. "
-                        "Если добавивший уже выбрал группу, привязка выполнится автоматически.\n\n"
-                        "После настройки бот покажет расписание на день и неделю, тип занятия, следующую пару "
-                        "и задания. Можно задавать вопросы обычными словами, отвечая на сообщение бота.\n\n"
-                        "Команды /settings, /today, /tomorrow, /week, /next и /hw остаются запасным вариантом.")
-            # Небольшие кнопки под приветствием: открыть личного бота для настройки
-            # или сразу вставить расписание этой группы через Telegram Inline Mode.
-            if group:
-                markup = InlineKeyboardMarkup(inline_keyboard=[[
-                    InlineKeyboardButton(
-                        text="📅 Вставить расписание",
-                        switch_inline_query_current_chat=group["name"],
-                    ),
-                    InlineKeyboardButton(
-                        text="⚙️ Настроить",
-                        url=f"https://t.me/{app.username}?start=group_access",
-                    ),
-                ]])
-            else:
-                markup = InlineKeyboardMarkup(inline_keyboard=[[
-                    InlineKeyboardButton(
-                        text="👤 Настроить бота",
-                        url=f"https://t.me/{app.username}?start=group_access",
-                    )
-                ]])
+                text, markup = _welcome_classic(app, group)
             try:
                 await app.bot.send_message(event.chat.id, text, reply_markup=markup)
             except TelegramAPIError:
@@ -1641,7 +1601,7 @@ def build_router(app: App) -> Router:
                         f"Можно написать @{app.username} и задать вопрос обычным языком.")
             else:
                 text = ("🤖 <b>Бот расписания СГУГиТ</b>\nЧат пока не привязан к учебной группе.\n"
-                        "Откройте /settings и нажмите «Привязать к моей группе».\n"
+                        f"Откройте /settings и нажмите {_bind_hint(app)}.\n"
                         "Если вы добавили бота, но ещё не зарегистрированы, сначала откройте бота в личных сообщениях "
                         "и пройдите регистрацию.")
             await _reply_group(app, message, text, chat)
@@ -1652,14 +1612,14 @@ def build_router(app: App) -> Router:
             if g:
                 text = f"👥 Группа этого чата: <b>{fm.esc(g['name'])}</b>\nНастройки: /settings"
             else:
-                text = "Группа чата пока не выбрана. Откройте /settings и привяжите свою группу."
+                text = f"Группа чата пока не выбрана. Откройте /settings и нажмите {_bind_hint(app)}."
             await _reply_group(app, message, text, chat)
             return
         if name not in logic_router.GROUP_COMMANDS:
             return
         chat = await _bind_adder_group_if_ready(app, chat, message.from_user.id)
         if not chat or not chat.get("group_id"):
-            await _reply_group(app, message, "Чат пока не привязан к группе. Откройте /settings и нажмите «Привязать к моей группе».", chat)
+            await _reply_group(app, message, f"Чат пока не привязан к группе. Откройте /settings и нажмите {_bind_hint(app)}.", chat)
             return
         ctx = Ctx(app.repo, app.cfg, {"id": message.from_user.id, "group_id": None, "subgroup": None, "role": "student"})
         scr = await logic_router.group_command(ctx, chat["group_id"], name)
@@ -1930,6 +1890,97 @@ async def _send_chat_settings(app: App, message: Message, chat: dict | None) -> 
     await _send_screen_message(app.bot, message.chat.id, scr, reply_markup=to_markup(scr.kb))
 
 
+def _bind_hint(app: App) -> str:
+    """Как называется путь к привязке группы в той панели, что сейчас включена."""
+    return "«👥 Группа»" if logic_chat.new_ui(app.repo) else "«🔗 Привязать группу»"
+
+
+def _welcome_classic(app: App, group: dict | None) -> tuple[str, InlineKeyboardMarkup]:
+    """Прежнее приветствие — для выключателя «Новая панель настроек чата»."""
+    if group:
+        text = (f"👋 <b>Бот расписания СГУГиТ подключён!</b>\n"
+                f"Чат привязан к группе <b>{fm.esc(group['name'])}</b>\n\n"
+                "📅 <b>Что умею</b>\n"
+                "• Расписание на сегодня, завтра и всю неделю (с типом занятия: лекция, практика, лабораторная).\n"
+                "• Следующая пара и время до неё.\n"
+                "• Задания группы.\n"
+                "• Поиск преподавателя и подсказки по расписанию.\n\n"
+                "💬 Ответьте на сообщение бота или упомяните его и задайте вопрос обычными словами: "
+                "«какие завтра пары?», «что у нас на неделе?», «какая следующая пара?».\n\n"
+                "⚙️ Для управления чатом нажмите единственную кнопку под этим сообщением — откроется личный бот, а в нём панель настроек. "
+                "Команды /today, /tomorrow, /week, /next и /hw позволяют быстро запросить данные прямо в чате.\n"
+                "🔧 В панели можно включить вечернюю сводку, закреп и автоматическую очистку вопросов. "
+                "Для закрепа нужно право «Закреплять сообщения», а для удаления команд участников — «Удалять сообщения».\n\n"
+                "ℹ️ В стандартном режиме Telegram бот видит команды, упоминания и ответы на его сообщения. "
+                "Чтобы понимать любые сообщения чата, отключите Group Privacy в @BotFather или выдайте боту права администратора.")
+    else:
+        text = ("👋 <b>Бот расписания СГУГиТ добавлен!</b>\n\n"
+                "Чтобы включить расписание, привяжите к чату учебную группу. "
+                "Откройте личный бот кнопкой ниже, чтобы зарегистрироваться, затем вернитесь в чат. "
+                "Если добавивший уже выбрал группу, привязка выполнится автоматически.\n\n"
+                "После настройки бот покажет расписание на день и неделю, тип занятия, следующую пару "
+                "и задания. Можно задавать вопросы обычными словами, отвечая на сообщение бота.\n\n"
+                "Команды /settings, /today, /tomorrow, /week, /next и /hw остаются запасным вариантом.")
+    # Небольшие кнопки под приветствием: открыть личного бота для настройки
+    # или сразу вставить расписание этой группы через Telegram Inline Mode.
+    if group:
+        markup = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(
+                text="📅 Вставить расписание",
+                switch_inline_query_current_chat=group["name"],
+            ),
+            InlineKeyboardButton(
+                text="⚙️ Настроить",
+                url=f"https://t.me/{app.username}?start=group_access",
+            ),
+        ]])
+    else:
+        markup = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(
+                text="👤 Настроить бота",
+                url=f"https://t.me/{app.username}?start=group_access",
+            )
+        ]])
+    return text, markup
+
+
+def _welcome(app: App, chat_id: int, group: dict | None) -> tuple[str, InlineKeyboardMarkup]:
+    """Короткое приветствие при добавлении в чат: что уже готово, что попробовать, где настройки."""
+    settings = InlineKeyboardButton(text="⚙️ Настройки", callback_data=f"cs:{chat_id}:new")
+    if group:
+        text = (f"👋 <b>Бот расписания СГУГиТ в чате</b>\n"
+                f"Чат привязан к группе <b>{fm.esc(group['name'])}</b>.\n\n"
+                "<b>Попробуйте</b>\n"
+                "• /today — пары на сегодня, /tomorrow — на завтра, /next — следующая пара\n"
+                f"• Упомяните @{app.username} и спросите обычными словами: «какие завтра пары?»\n\n"
+                "Вечернюю сводку, ответы на вопросы и уборку чата настраивают админы чата — кнопка «⚙️ Настройки».")
+        return text, InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="📅 Вставить расписание", switch_inline_query_current_chat=group["name"]),
+            settings,
+        ]])
+    text = ("👋 <b>Бот расписания СГУГиТ в чате</b>\n"
+            "Осталось выбрать группу — без неё бот не знает, чьё расписание показывать.\n\n"
+            "1. Откройте бота в личных сообщениях, чтобы зарегистрироваться и выбрать свою группу.\n"
+            "2. Вернитесь сюда: «⚙️ Настройки» → «👥 Группа».")
+    return text, InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="👤 Открыть бота", url=f"https://t.me/{app.username}?start=group_access"),
+        settings,
+    ]])
+
+
+async def _send_panel(app: App, chat_id: int, scr: Screen, receiver_id: int) -> None:
+    """Новая панель настроек по кнопке «⚙️ Настройки»: видна только нажавшему, если Telegram умеет."""
+    if NEW_TG_FEATURES and "ephemeral_message_parameters" in _SEND_FIELDS:
+        from aiogram.types import EphemeralMessageParameters
+        try:
+            await app.bot.send_message(chat_id, scr.text[:MAX_TEXT], reply_markup=to_markup(scr.kb), parse_mode="HTML",
+                                       ephemeral_message_parameters=EphemeralMessageParameters(receiver_user_id=receiver_id))
+            return
+        except TelegramAPIError as e:
+            log.info("Эфемерная панель в чате %s не отправлена, отвечаем всем: %s", chat_id, e)
+    await _send_screen_message(app.bot, chat_id, scr, reply_markup=to_markup(scr.kb))
+
+
 async def _bot_rights(app: App, chat_id: int) -> dict | None:
     """Что бот может в чате: закреплять и удалять сообщения. None — Telegram не ответил, предупреждать не о чем."""
     try:
@@ -1997,6 +2048,12 @@ async def _chat_settings_action(app: App, cb: CallbackQuery) -> None:
         await _safe_answer(cb, "Нет прав на настройки этого чата", True)
         return
     rights = await _bot_rights(app, cid) if logic_chat.new_ui(app.repo) else None
+    if parts[2] == "new":
+        chat = await _bind_adder_group_if_ready(app, chat, cb.from_user.id) or chat
+        scr = (await logic_chat.main_screen(app.repo, chat, rights) if logic_chat.new_ui(app.repo)
+               else await logic_chat.screen(app.repo, chat))
+        await _send_panel(app, cid, scr, cb.from_user.id)
+        return
     problem, scr = await logic_chat.handle(app.repo, chat, user, parts[2], rights=rights, bot_username=app.username)
     if problem:
         await _safe_answer(cb, problem, True)

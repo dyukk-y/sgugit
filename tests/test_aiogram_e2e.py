@@ -409,6 +409,53 @@ class AiogramEndToEnd(unittest.TestCase):
             await sim.db.close()
         self.run_async(go())
 
+    def test_short_welcome_and_settings_button_open_panel_in_chat(self):
+        async def go():
+            from app.bot import tg
+            sim, session, bot, dp = await self._app(consent="0")
+            await sim.register(100)
+            chat = {"id": -100888, "type": "supergroup", "title": "ИС-11"}
+
+            async def added(cid_chat):
+                self.update_id += 1
+                await dp.feed_update(bot, Update.model_validate({"update_id": self.update_id, "my_chat_member": {
+                    "chat": cid_chat, "from": _user(100), "date": 1700000000,
+                    "old_chat_member": {"status": "left", "user": _user(1)},
+                    "new_chat_member": {"status": "member", "user": _user(1)}}}))
+                return session.last("SendMessage")
+
+            welcome = await added(chat)
+            self.assertIn("Чат привязан к группе", welcome.text)
+            self.assertLess(len(welcome.text), 600, "приветствие короткое")
+            self.assertNotIn("BotFather", welcome.text)
+            buttons = self._buttons(welcome)
+            self.assertEqual([b.callback_data for b in buttons if b.callback_data], [f"cs:{chat['id']}:new"])
+            tg.NEW_TG_FEATURES = False
+            try:
+                self.update_id += 1
+                await dp.feed_update(bot, Update.model_validate({"update_id": self.update_id, "callback_query": {
+                    "id": "w1", "from": _user(100), "chat_instance": "w", "data": f"cs:{chat['id']}:new",
+                    "message": {"message_id": 901, "date": 1700000000, "chat": chat, "text": "welcome"}}}))
+                panel = session.last("Send")
+                self.assertIn("Что настроить?", str(panel.model_dump()))
+                self.assertFalse([n for n, m in session.calls if n.startswith("Edit") and getattr(m, "message_id", 0) == 901],
+                                 "приветствие остаётся, панель — отдельным сообщением")
+                # чужой без прав панель не получает
+                n = len(session.calls)
+                self.update_id += 1
+                await dp.feed_update(bot, Update.model_validate({"update_id": self.update_id, "callback_query": {
+                    "id": "w2", "from": _user(555), "chat_instance": "w", "data": f"cs:{chat['id']}:new",
+                    "message": {"message_id": 901, "date": 1700000000, "chat": chat, "text": "welcome"}}}))
+                self.assertFalse([c for c in session.calls[n:] if c[0].startswith("Send")])
+                # выключатель возвращает прежние приветствие и панель
+                await sim.repo.set_setting("ui_chat_panel", "0")
+                old = await added({"id": -100889, "type": "supergroup", "title": "x"})
+                self.assertIn("Что умею", old.text)
+            finally:
+                tg.NEW_TG_FEATURES = True
+            await sim.db.close()
+        self.run_async(go())
+
 
 if __name__ == "__main__":
     unittest.main()
