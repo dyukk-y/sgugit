@@ -368,6 +368,47 @@ class AiogramEndToEnd(unittest.TestCase):
             await sim.db.close()
         self.run_async(go())
 
+    def test_new_chat_panel_sections_through_real_aiogram(self):
+        async def go():
+            from app.bot import tg
+            sim, session, bot, dp = await self._app(consent="0")
+            await sim.register(100)
+            gid = (await sim.repo.search_groups("ис11"))[0]["id"]
+            cid = -100777
+            await sim.repo.upsert_chat(cid, "ИС-11", gid, 100)
+            chat = {"id": cid, "type": "supergroup", "title": "ИС-11"}
+            tg.NEW_TG_FEATURES = False
+            try:
+                self.update_id += 1
+                await dp.feed_update(bot, Update.model_validate({"update_id": self.update_id, "message": {
+                    "message_id": 5, "date": 1700000000, "chat": chat, "from": _user(100), "text": "/settings"}}))
+                panel = session.last("Send")
+                dump = str(panel.model_dump())
+                self.assertIn("Что настроить?", dump)
+                datas = [b.callback_data for b in self._buttons(panel)]
+                self.assertIn(f"cs:{cid}:v_q", datas)
+                self.assertTrue(all(len(d.encode()) <= 64 for d in datas))
+                # бот в чате не админ, а ответы по умолчанию удаляются — панель подсказывает, какое право выдать
+                self.assertIn("Удалять сообщения", dump)
+                self.update_id += 1
+                await dp.feed_update(bot, Update.model_validate({"update_id": self.update_id, "callback_query": {
+                    "id": "q1", "from": _user(100), "chat_instance": "z", "data": f"cs:{cid}:v_q",
+                    "message": {"message_id": 900, "date": 1700000000, "chat": chat, "text": "panel"}}}))
+                section = session.last("Edit")
+                self.assertIn("Вопросы в чате", str(section.model_dump()))
+                choices = [b.callback_data for b in self._buttons(section)]
+                self.assertTrue(all(len(d.encode()) <= 64 for d in choices))
+                self.update_id += 1
+                await dp.feed_update(bot, Update.model_validate({"update_id": self.update_id, "callback_query": {
+                    "id": "q2", "from": _user(100), "chat_instance": "z", "data": f"cs:{cid}:sm_keywords",
+                    "message": {"message_id": 900, "date": 1700000000, "chat": chat, "text": "panel"}}}))
+                self.assertEqual((await sim.repo.get_chat(cid))["smart_mode"], "keywords")
+                self.assertIn("✅ Сразу, если вопрос о расписании", str(session.last("Edit").model_dump()))
+            finally:
+                tg.NEW_TG_FEATURES = True
+            await sim.db.close()
+        self.run_async(go())
+
 
 if __name__ == "__main__":
     unittest.main()

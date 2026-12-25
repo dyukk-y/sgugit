@@ -1920,11 +1920,28 @@ async def _send_chat_settings(app: App, message: Message, chat: dict | None) -> 
     if not logic_chat.can_manage(user, chat, app.cfg.superadmin_id, tg_admin):
         await _reply_group(app, message, "Настройки доступны администраторам группы и пользователю, который добавил бота.", chat)
         return
-    scr = await logic_chat.screen(app.repo, chat)
+    if logic_chat.new_ui(app.repo):
+        scr = await logic_chat.main_screen(app.repo, chat, await _bot_rights(app, message.chat.id))
+    else:
+        scr = await logic_chat.screen(app.repo, chat)
     # Настройки видит только тот, кто их открыл; если Telegram не умеет — по-старому, всем.
     if await _send_only_to(app, message, scr, message.from_user.id):
         return
     await _send_screen_message(app.bot, message.chat.id, scr, reply_markup=to_markup(scr.kb))
+
+
+async def _bot_rights(app: App, chat_id: int) -> dict | None:
+    """Что бот может в чате: закреплять и удалять сообщения. None — Telegram не ответил, предупреждать не о чем."""
+    try:
+        me = await app.bot.get_chat_member(chat_id, app.bot.id)
+    except TelegramAPIError:
+        return None
+    status = getattr(me.status, "value", me.status)
+    if status == "creator":
+        return {"pin": True, "delete": True}
+    if status != "administrator":
+        return {"pin": False, "delete": False}
+    return {"pin": bool(getattr(me, "can_pin_messages", False)), "delete": bool(getattr(me, "can_delete_messages", False))}
 
 
 async def _send_only_to(app: App, message: Message, scr: Screen, receiver_id: int) -> bool:
@@ -1979,17 +1996,12 @@ async def _chat_settings_action(app: App, cb: CallbackQuery) -> None:
     if not logic_chat.can_manage(user, chat, app.cfg.superadmin_id, tg_admin):
         await _safe_answer(cb, "Нет прав на настройки этого чата", True)
         return
-    if parts[2] == "open":
-        scr = await logic_chat.screen(app.repo, chat)
-        if not await _edit_settings_panel(app, msg, cb.from_user.id, scr):
-            log.warning("Не удалось обновить экран настроек чата %s", cid)
-        return
-    problem = await logic_chat.apply(app.repo, chat, user, parts[2])
+    rights = await _bot_rights(app, cid) if logic_chat.new_ui(app.repo) else None
+    problem, scr = await logic_chat.handle(app.repo, chat, user, parts[2], rights=rights, bot_username=app.username)
     if problem:
         await _safe_answer(cb, problem, True)
+    if scr is None:
         return
-    chat = await app.repo.get_chat(cid) or chat
-    scr = await logic_chat.screen(app.repo, chat)
     if not await _edit_settings_panel(app, msg, cb.from_user.id, scr):
         log.warning("Не удалось обновить экран настроек чата %s", cid)
 
