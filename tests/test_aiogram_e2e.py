@@ -456,6 +456,26 @@ class AiogramEndToEnd(unittest.TestCase):
             await sim.db.close()
         self.run_async(go())
 
+    def test_inline_hint_counts_lessons_in_correct_russian(self):
+        """Подсказка inline-результата: «3 занятия», а не «3 занятий»."""
+        from unittest.mock import patch
+        from app import timeutil as tu
+
+        async def go():
+            sim, session, bot, dp = await self._app(consent="0")
+            await sim.register(100)
+            fake_now = datetime(2026, 10, 13, 9, 0, tzinfo=tu.tz())  # завтра у ИС-11 три пары
+            with patch("app.timeutil.now_local", lambda: fake_now):
+                self.update_id += 1
+                await dp.feed_update(bot, Update.model_validate({"update_id": self.update_id, "inline_query": {
+                    "id": "iq", "from": _user(100), "query": "ИС-11 завтра", "offset": ""}}))
+            answer = session.last("AnswerInlineQuery")
+            descriptions = [r.description for r in answer.results]
+            self.assertTrue(any(d.startswith("3 занятия ·") for d in descriptions), descriptions)
+            self.assertFalse(any("3 занятий" in d for d in descriptions))
+            await sim.db.close()
+        self.run_async(go())
+
 
 if __name__ == "__main__":
     unittest.main()

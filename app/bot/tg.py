@@ -1214,7 +1214,7 @@ def build_router(app: App) -> Router:
                     built.append(InlineQueryResultArticle(
                         id=f"g{gid}-{view}-{tu.iso(day)}" + (f"-p{lesson_num}" if lesson_num is not None else ""),
                         title=f"{title} · " + (f"пара {lesson_num} · {label}" if lesson_num is not None else label),
-                        description=(f"{count} занятий · нажмите, чтобы отправить" if count else
+                        description=(f"{fm.plural(count, 'занятие', 'занятия', 'занятий')} · нажмите, чтобы отправить" if count else
                                      "Занятий нет · нажмите, чтобы отправить"),
                         input_message_content=InputTextMessageContent(
                             message_text=body, parse_mode="HTML", disable_web_page_preview=True)))
