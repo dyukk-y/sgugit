@@ -253,8 +253,16 @@ async def capture_group_assignment(ctx: Ctx, gid: int, text: str, author_id: int
     lessons = await ctx.repo.next_lessons(gid, tu.iso(ctx.today), 60)
     matching = [l for l in lessons if l["subject"].casefold() == subject.casefold()
                 and not l.get("cancelled") and l["day"] >= tu.iso(ctx.today)]
-    lesson_day = matching[0]["day"] if matching else None
-    due_day = tu.iso(phrase.due) if phrase.due else lesson_day
+    if phrase.due:
+        # «к понедельнику» — задание относится к последней паре предмета не позже срока,
+        # а не к ближайшей: иначе бот писал «срок Пн · к паре Ср».
+        due_iso = tu.iso(phrase.due)
+        before_due = [l["day"] for l in matching if l["day"] <= due_iso]
+        lesson_day = max(before_due) if before_due else None
+        due_day = due_iso
+    else:
+        lesson_day = matching[0]["day"] if matching else None
+        due_day = lesson_day
     normalized = _normalize_assignment_text(phrase.text)
     now = tu.now_ts()
 
